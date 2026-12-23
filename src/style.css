@@ -1,0 +1,462 @@
+* { box-sizing:border-box }
+:root {
+  color-scheme:dark;
+  font:clamp(12px,min(1.8vmax,4vmin),19px)/1.4 system-ui,sans-serif;
+  color:#fffaf2;
+  --accent:#ffd073;
+  --glass:rgba(18,23,35,.87);
+  --top:max(3vmin,env(safe-area-inset-top));
+  --bottom:max(4vmin,env(safe-area-inset-bottom));
+  --left:max(3vmax,env(safe-area-inset-left));
+  --right:max(3vmax,env(safe-area-inset-right))
+}
+body {
+  margin:0;
+  background:#30232a;
+  user-select:none;
+  touch-action:none;
+  overscroll-behavior:none;
+  overflow:hidden
+}
+canvas, main { position:fixed; inset:0; width:100%; height:100%; display:block }
+main { padding:var(--top) var(--right) var(--bottom) var(--left) }
+section { height:100% }
+[hidden] { display:none !important }
+h1,h2,p { margin:.1em 0 }
+h1 { font-size:1.55rem; letter-spacing:.07em }
+small { font-size:.77rem; font-weight:bold; letter-spacing:.06em }
+.banner,.hud,.controls,fieldset,.footer,#pad,.actions,.meters,.course,.result,.steering {
+  display:flex;
+  align-items:center;
+  gap:.5rem
+}
+.banner,.hud,#pad { justify-content:space-between }
+.banner>div:first-child { text-shadow:0 2px 6px #27171b,0 0 18px #170e13 }
+button,fieldset,.tips,.meters,#mode,#warning,.card,#notice {
+  font:inherit;
+  font-weight:650;
+  color:inherit;
+  background:var(--glass);
+  border:1px solid #ffffff32;
+  border-radius:.75rem;
+  box-shadow:0 4px 14px #17081426;
+  margin:0;
+  padding:.62em 1em
+}
+button { cursor:pointer; min-height:42px; touch-action:none; -webkit-tap-highlight-color:transparent }
+button:active { background:#00797c }
+button:disabled { opacity:.45; cursor:default }
+.primary { background:var(--accent); color:#231d22 }
+fieldset { padding:3px; gap:0; min-inline-size:0 }
+fieldset button { min-height:36px; padding:.48em .8em; background:none; border:0; box-shadow:none; border-radius:.55rem }
+button[aria-pressed=true] { background:#126468; color:white }
+.footer,#pad { position:absolute; left:var(--left); right:var(--right); bottom:var(--bottom) }
+.tips { padding:.5rem .8rem; font-size:.86rem }
+.tips span { display:block; color:#fff; font-size:.9em; margin-top:.2em }
+.touch { display:none }
+@media (any-pointer:coarse) {
+  .keys { display:none }
+  .touch { display:inline }
+}
+
+.hud,.card { font-variant-numeric:tabular-nums }
+.meters { gap:.75rem; padding:.42rem .85rem; min-height:42px }
+#time { font-size:1.35rem; font-weight:800; font-style:italic; letter-spacing:.02em }
+.speed { position:relative; padding-bottom:.24rem; font-size:.8rem; border-left:1px solid #ffffff55; padding-left:.75rem }
+#speed { display:inline-block; min-width:5.5ch; font-size:1.1rem; text-align:right; color:#81f4df }
+#mode { font-size:.84rem }
+.course { position:absolute; left:50%; transform:translateX(-50%); width:min(22%,19rem); gap:.35rem }
+progress {
+  appearance:none;
+  border:none;
+  border-radius:1rem;
+  height:.46rem;
+  width:100%;
+  background:var(--glass);
+  box-shadow:0 0 0 1px #ffffff70;
+  overflow:hidden
+}
+progress::-webkit-progress-bar { background:var(--glass) }
+progress::-webkit-progress-value { background:var(--accent) }
+progress::-moz-progress-bar { background:var(--accent) }
+.flag {
+  width:1.22rem; height:.92rem; flex:none;
+  background:conic-gradient(#fff 25%,#182037 0 50%,#fff 0 75%,#182037 0) 0 0 / 50% 66.667%;
+  box-shadow:0 1px 4px #1f171a80;
+  transform:skew(-10deg)
+}
+#warning {
+  position:absolute;
+  left:50%; transform:translateX(-50%);
+  top:calc(var(--top) + max(46px,3.5rem));
+  display:flex; align-items:center; gap:.45em; padding:.38rem .85rem;
+  pointer-events:none; z-index:1; white-space:nowrap;
+  color:#271c17; background:var(--accent);
+  font-size:1rem; font-weight:850
+}
+#warning svg { width:1.35em; height:1.2em; fill:none; stroke:currentColor; stroke-width:3; stroke-linecap:round; stroke-linejoin:round }
+#warning.rightTurn svg { transform:scaleX(-1) }
+
+.steering { gap:1vmax }
+#pad button {
+  width:13.5vmax; height:25vmin; max-width:10rem; max-height:8rem;
+  border-radius:1.35rem;
+  border:2px solid #ffffffe0;
+  background:#132031a8;
+  padding:0;
+  font-size:1.2rem;
+  font-weight:750;
+  text-shadow:0 1px 4px #0008
+}
+#pad svg { display:block; width:min(45%,12vmin); margin:auto; fill:none; stroke:white; stroke-width:5; stroke-linecap:round; stroke-linejoin:round; pointer-events:none }
+#pad .pressed { background:#007c78ef; border-color:#9bffee }
+/* タップ領域はそのまま、ペダルの台座だけを傾ける。 */
+#pad #brake {
+  --lamp:#ff3447; --tint:#0c1725b8; --rim:#e2eeffc4;
+  position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  width:18vmax; max-width:12rem; padding-top:.3rem;
+  border:0; background:none; box-shadow:none;
+  line-height:1.2; letter-spacing:.06em; white-space:nowrap; text-shadow:0 1px 3px #030711
+}
+#brake *,#brake::before,#brake::after { pointer-events:none }
+#brake::before {
+  content:""; position:absolute; inset:0 6%; transform:skewX(-10deg);
+  border-radius:1.4rem .7rem; border:1px solid var(--rim); border-top-color:#fff;
+  background:linear-gradient(155deg,#ebf5ff38,transparent 40%,#01051166),var(--tint);
+  box-shadow:inset 0 .22rem #ffffff20,inset 0 -.25rem #060b1566,0 .24rem .55rem #0004
+}
+#brake::after {
+  content:""; position:absolute; top:5%; left:28%; width:54%; height:5%;
+  transform:skewX(-18deg); border-radius:1px; background:var(--lamp);
+  box-shadow:0 0 .55rem var(--lamp),inset 0 1px #ffffff78
+}
+#pad #brake svg { width:50%; height:47%; margin:0; stroke:none; stroke-width:1 }
+#brake>* { position:relative }
+#pad #brake.pressed {
+  --tint:#cb1828ea; --lamp:#ff7474; --rim:#ffbab2
+}
+#brake.pressed::before {
+  box-shadow:inset 0 0 .7rem #19040075,inset 0 0 0 2px var(--lamp),0 0 .7rem var(--lamp)
+}
+#brake.pressed>* { transform:translateY(2px) scale(.96) }
+.card,#notice {
+  position:absolute; inset:50% auto auto 50%;
+  transform:translate(-50%,-50%);
+  text-align:center; padding:1.1rem;
+  background:#121922f5;
+  height:auto; max-height:96%; overflow:auto; touch-action:pan-y;
+  width:min(94%,42rem)
+}
+#notice { width:max-content; max-width:92% }
+.result { justify-content:center; gap:1rem }
+#finish { color:var(--accent) }
+#hits,#score { font-size:.9rem }
+.card p { font-size:.78rem; color:#d9e1e5; margin:.65rem }
+table { width:100%; border-collapse:collapse; font-size:.88rem; margin:.65rem 0 }
+th,td { padding:.24rem; border-bottom:1px solid #ffffff24 }
+tbody tr:first-child { color:var(--accent) }
+@media (max-width:680px) and (max-height:680px) {
+  .controls { gap:.25rem }
+  button,fieldset button { padding:.45em }
+  .banner h1 { font-size:1.2rem }
+  .banner small { font-size:.65rem }
+  .card { padding:.55rem }
+  .course { width:17% }
+  #mode { display:none }
+  .meters { padding:.25em .5em; gap:.4rem }
+  #time { font-size:1.1rem }
+  .speed { padding-left:.4em }
+}
+@media (max-width:490px) and (max-height:490px) {
+  .banner { flex-direction:column; align-items:flex-start }
+  .tips { font-size:.72rem }
+  .course { width:16%; left:59% }
+  #pad #brake { font-size:.93rem }
+  table { font-size:.75rem }
+}
+
+/* 縦固定でも横持ちしたときの寸法で配置し、タッチ領域ごと回転する。 */
+body.inverted #view,body.inverted main { transform:rotate(180deg) }
+body.inverted {
+  --left:max(3vmax,env(safe-area-inset-right));
+  --right:max(3vmax,env(safe-area-inset-left));
+  --top:max(3vmin,env(safe-area-inset-bottom));
+  --bottom:max(4vmin,env(safe-area-inset-top))
+}
+.sideways #view,.sideways main {
+  width:var(--wide); height:var(--short); top:50%; left:50%; right:auto; bottom:auto;
+  transform:translate(-50%,-50%) rotate(90deg)
+}
+.sideways.reverse #view,.sideways.reverse main { transform:translate(-50%,-50%) rotate(-90deg) }
+.sideways {
+  --left:max(3vmax,env(safe-area-inset-top),env(safe-area-inset-bottom));
+  --right:var(--left);
+  --top:max(3vmin,env(safe-area-inset-left),env(safe-area-inset-right));
+  --bottom:max(4vmin,env(safe-area-inset-left),env(safe-area-inset-right))
+}
+
+/* 比較時はブレーキの寸法と配置を両方式で共通にする。 */
+.choice { display:flex; align-items:center; position:relative; gap:.35rem; flex:none }
+.choice button { display:flex; align-items:center; gap:.35rem; min-height:40px }
+.choice button svg { width:1.45em; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round }
+.choice button[aria-pressed=true] svg { color:#99ffe7 }
+#help { width:42px; justify-content:center; border-radius:50%; padding:0 }
+.guide {
+  position:absolute; bottom:calc(100% + .65rem); left:0;
+  background:#10212bf2; border:1px solid #ffffff52; border-radius:.9rem;
+  font-size:.9rem; line-height:1.55; box-shadow:0 .3rem 1.5rem #17081438;
+  white-space:nowrap; padding:.65rem .95rem
+}
+.guide b { color:#99ffe7 }
+.guide em { color:#ffd073; font-style:normal; font-weight:bold; margin-right:.6em }
+.guide>div:nth-child(2) { padding-bottom:.25em; margin-bottom:.25em; border-bottom:1px solid #ffffff36 }
+.footer { white-space:nowrap }
+.footer>.choice { margin-right:auto }
+@media (max-width:760px) and (max-height:760px) {
+  .footer .tips { position:absolute; right:0; bottom:calc(100% + .5rem) }
+  .footer .tips strong { display:none }
+  .footer .tips span { margin:0 }
+}
+@media (max-width:530px) and (max-height:530px) {
+  .footer { flex-wrap:wrap; gap:.25rem }
+  .choice button svg,.footer .tips { display:none }
+  .guide { font-size:.79rem }
+  .card { max-height:100%; padding:.4rem }
+}
+
+#pad.floating { pointer-events:none }
+.floating .steering { visibility:hidden }
+.floating #brake { pointer-events:auto }
+#stick { position:absolute; inset:0 50% 0 0; touch-action:none; -webkit-touch-callout:none }
+#stick>* { position:absolute; transform:translate(-50%,-50%); pointer-events:none }
+#stickGauge { width:calc(138 * var(--unit)); filter:drop-shadow(0 2px 2px #07172566) }
+#stickOrigin,#stickKnob {
+  width:calc(12 * var(--unit)); aspect-ratio:1;
+  border:1.5px solid #fff; border-radius:50%; background:#082124bd
+}
+#stickKnob {
+  width:calc(54 * var(--unit)); display:grid; place-items:center;
+  background:#20c7ae59; border-color:#c6fff3; box-shadow:0 0 0 3px #0b332e59,0 2px 9px #05192344
+}
+#stickKnob:before {
+  content:''; width:23%; aspect-ratio:1; background:#a7fff0;
+  border-radius:50%; box-shadow:0 0 0 2px #00483f9c
+}
+
+.settings { display:flex; align-items:flex-start; justify-content:space-between; margin-top:.65rem; gap:.4rem }
+.handling { display:grid; gap:.35rem; justify-items:end; font-variant-numeric:tabular-nums }
+.handling fieldset span { padding:0 .65em; font-size:.86rem; color:#ffd073; font-weight:bold }
+.effects { display:flex; gap:.4rem }
+.effects button { min-height:38px; padding:.4em .9em; font-size:.92rem }
+.tuning fieldset { width:max-content }
+#feel,#size { font-size:.86rem; font-weight:700 }
+#feel { margin-top:.34rem; width:max-content; background:#102029e0; padding:.35rem .75rem; border-radius:.6rem; color:#fff1d1 }
+.footer .tips { position:absolute; bottom:calc(100% + .5rem); right:0; margin:0; font-size:.93rem }
+.footer .tips strong.touch { display:none }
+#sound,#lines,#flip,#expand,#mute { padding:.5em .75em }
+#streaks { position:absolute; inset:0; overflow:hidden; pointer-events:none; opacity:0 }
+#streaks i {
+  position:absolute; width:12%; height:2px; border-radius:50%;
+  background:linear-gradient(90deg, transparent, #fff3b8, transparent);
+  animation:fly var(--pace,.4s) linear infinite
+}
+@keyframes fly {
+  0% { opacity:0; transform:rotate(var(--angle)) translateX(calc(-.45 * var(--dx))) }
+  45% { opacity:.8 }
+  100% { opacity:0; transform:rotate(var(--angle)) translateX(calc(var(--dx))) }
+}
+.hud { position:relative }
+#summary { width:min(96%,54rem); padding:.7rem 1rem }
+#summary table { font-size:.8rem; font-variant-numeric:tabular-nums; white-space:nowrap }
+#summary td,#summary th { padding:.15rem .2rem }
+#summary #score { font-size:.82rem }
+#summary th:first-child,#summary td:first-child { text-align:left }
+@media (max-width:730px) and (max-height:730px) {
+  .footer { gap:.25rem }
+  .footer button { padding:.4rem .55rem }
+  .choice button svg { display:none }
+  #mode { display:none }
+  #summary { padding:.5rem }
+  #summary table { font-size:.74rem }
+}
+@media (max-width:610px) and (max-height:610px) {
+  .footer button,#sound,#lines,#expand,#flip { padding:.36em; font-size:.86rem }
+  .footer .tips strong { display:none }
+  .choice #help { width:32px; min-height:36px }
+  .guide { font-size:.77rem }
+  #summary :is(td,th):nth-last-child(-n+2) { display:none }
+}
+@media (max-width:500px) and (max-height:500px) {
+  .settings { margin-top:.15rem }
+  .guide { left:0; bottom:100%; padding:.3rem }
+  .footer { justify-content:end }
+  .footer .tips { display:none }
+  #feel { font-size:.69rem }
+}
+@media (max-width:345px), (max-height:345px) {
+  .settings { margin-top:.12rem }
+  .guide { bottom:calc(100% + .25rem); padding:.35rem .6rem }
+  #summary p { margin:.25rem }
+  #summary table { margin:.35rem 0 }
+}
+
+#throttle {
+  position:absolute; bottom:0; height:3px; left:.6rem; right:0; border-radius:3px;
+  background:linear-gradient(90deg,#18cdb1,#98ffdb 63%,#ffd073); transform-origin:left
+}
+.tuning button { padding-inline:1.2em }
+.tuning button::before {
+  content:''; display:inline-block; background:#ffd073; width:.25em; height:.82em;
+  transform:skew(-18deg); margin-right:.45em
+}
+.tuning #sport::before { box-shadow:-.32em 0 #ffd073; margin-left:.32em }
+.tuning #technical::before { box-shadow:-.32em 0 #ffd073,-.64em 0 #ffd073; margin-left:.64em }
+#hits,#boosts { color:#bfccd0; font-size:.8rem }
+@media (max-width:620px) and (max-height:620px) {
+  .tuning button { padding-inline:.78em }
+  .handling fieldset button { padding-inline:.35em }
+  .handling fieldset span { padding-inline:.34em }
+  .meters { font-size:.85rem }
+  #speed { font-size:.98rem }
+}
+
+#run[data-drift=slide] #brake.pressed { --tint:#005b9fe6; --lamp:#4adfff; --rim:#b6eeff }
+#run[data-drift=ready] #brake.pressed {
+  --tint:#ffb72cf5; --lamp:#ffeb83; --rim:#fff6bc; color:#241800; text-shadow:none
+}
+#run.cornering #throttle { background:linear-gradient(90deg,#e96936,#ffb774) }
+#run[data-drift=boost] #speed { color:#ffd073 }
+#run[data-drift=boost] #streaks i { height:3px; background:linear-gradient(90deg,transparent,#ffda80,#fff,transparent) }
+@media (max-height:280px), (max-width:280px) {
+  #feel { display:none }
+}
+@media (max-height:300px), (max-width:300px) {
+  .guide { line-height:1.38; font-size:.85rem }
+  .guide>div:nth-child(2) { padding:0; margin:0 }
+  .settings { margin-top:.1rem }
+  .effects button { min-height:33px }
+}
+@media (max-width:500px) and (max-height:500px) {
+  .tuning button { padding-inline:.46em }
+  .handling fieldset span { font-size:.74rem }
+  .handling fieldset button { font-size:.84rem }
+  .effects button { padding:.3em .55em }
+}
+
+/* 交代プレイ。進路予告と操作の間に表示を増やさず、時計の下で比較する。 */
+.meters { position:relative }
+#gap {
+  position:absolute; top:calc(100% + .35rem); left:0; white-space:nowrap;
+  pointer-events:none; border-radius:.55rem; padding:.33rem .72rem;
+  background:var(--glass); border:1px solid #ffffff38; font-size:.84rem;
+  color:var(--accent)
+}
+#delta { color:#fff; margin-left:.24rem; font-weight:800 }
+#gap.ahead #delta { color:#82f5de }
+#verdict { font-size:.92rem; color:#a2f8e5; margin:.2rem auto }
+#rematch { margin-top:.38rem; border:1px solid #ffca70; color:#ffdb9a; font-size:.85rem; padding:.45em .65em }
+#summary button { margin:.16em; white-space:nowrap }
+@media (max-width:610px) and (max-height:610px) {
+  #summary button { padding:.38em .5em; font-size:.9rem }
+  #gap { padding:.3rem .45rem; font-size:.78rem }
+}
+
+#choose {color:var(--paint);background:#101d26f5;border:1px solid var(--paint);padding-inline:.85rem}
+#choose b {font-style:italic;margin-left:.25em}
+#restore {margin-top:.45em;max-width:20em;line-height:1.35;font-size:.85em}
+#split {color:#87ebd6;font-size:.88rem;display:flex;justify-content:center;flex-wrap:wrap;gap:0 1em;font-variant-numeric:tabular-nums}
+#split span {white-space:nowrap}
+#garage {position:absolute;inset:0}
+#summary {width:min(97%,64rem)}
+#summary td:first-child {white-space:normal;line-height:1.22}
+@media(max-width:720px) and (max-height:720px){
+ #choose{padding-inline:.54em;font-size:.88rem}
+ .banner small{display:none}
+ .banner h1{font-size:1.21rem}
+}
+.raceSet {display:flex;align-items:center;gap:.42rem;margin-top:.42rem}
+.raceSet fieldset button {padding-inline:.69em}
+#race {background:linear-gradient(110deg,#ffdd83,#ffb445);font-size:1.06em;box-shadow:0 .22em #945319;min-height:44px}
+#rank {font-style:italic;color:#fff;font-size:1.18em;white-space:nowrap}
+#rank.podium {color:#ffcf63}
+.raceOn .course {width:19%;left:52%}
+@media(max-width:690px) and (max-height:690px) {
+  .raceOn .course {width:14%;left:56%}
+  .raceSet {gap:.22rem}
+  .raceSet fieldset button {padding-inline:.47em}
+}
+@media(max-height:339px),(max-width:339px) {
+ .footer .tips {display:none}
+ .raceSet {margin-top:.1rem}
+ .guide {font-size:.81em}
+}
+@media(max-width:560px) and (max-height:560px){
+ .banner>div:first-child {display:none}
+ .raceOn .course {display:none}
+ .raceSet fieldset button {padding-inline:.32rem}
+}
+
+/* 横持ちと縦固定の両方で上の操作列とブレーキの間に収める。 */
+#map {
+  display:none; position:absolute; pointer-events:none;
+  top:calc(var(--top) + max(49px,3.7rem)); right:var(--right);
+  --mapHeight:min(43vmin,calc(98vmin - var(--top) - max(49px,3.7rem) - var(--bottom) - min(25vmin,8rem)));
+  width:min(22vmax,47vmin,16rem,calc(var(--mapHeight) * var(--mapAspect)));
+  border:1px solid #ffffff33; border-radius:.9rem;
+  background:linear-gradient(135deg,#0a1625d9,#161829b8);
+  box-shadow:0 3px 10px #13092829;
+}
+.raceOn #map {display:block}
+
+/* 周回コースと、実際のラインに沿った3区間の案内。 */
+#brief {text-align:left;padding:.44rem .8rem;line-height:1.3;background:linear-gradient(125deg,#142332ed,#132735c9);border-left:3px solid #66e9d0}
+#brief small {display:block;color:#8bf6df;letter-spacing:.03em;font-size:.76rem}
+#brief strong {display:block;font-size:1.32rem;letter-spacing:.04em}
+#brief,#race,.controls button {white-space:nowrap}
+#atlas {
+ background:linear-gradient(126deg,#091d29fa,#152337f7);border:1px solid #ffffff36;border-radius:1.2rem;
+ display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:1rem 1.6rem;
+ box-shadow:0 .8rem 3rem #0f071546
+}
+#atlas header,#atlas footer {display:flex;align-items:center;justify-content:space-between}
+#atlas small {color:#84f3e5;letter-spacing:.18em}
+#atlas footer {font-weight:750;color:#d4e4ec;letter-spacing:.07em;border-top:1px solid #ffffff30;padding-top:.65rem}
+.diagram {min-height:0;border-radius:.65rem;background:linear-gradient(#76d9ed12 1px,transparent 1px),linear-gradient(90deg,#76d9ed12 1px,transparent 1px),#04141c80;background-size:1.5rem 1.5rem}
+#layout {width:100%;height:100%;display:block}
+#lap {font-size:.87rem;color:#8ef7e9;white-space:nowrap}
+#lap.last {color:var(--accent)}
+#lapBanner {position:absolute;top:calc(var(--top) + 3.7rem);left:50%;transform:translateX(-50%) skew(-6deg);color:#14202c;background:var(--accent);border-left:.4rem solid white;font-weight:900;padding:.4rem .95rem;border-radius:.2rem;white-space:nowrap;pointer-events:none}
+@media(max-width:720px) and (max-height:720px){
+ #brief small {font-size:.65rem}
+ #brief strong {font-size:1.05rem}
+ .raceOn .meters {gap:.34rem;padding:.4rem .5rem}
+ #atlas {padding:.5rem .95rem}
+}
+@media(max-width:610px) and (max-height:610px){
+ #brief {padding:.15em .35em}
+ #brief small {font-size:0}
+ #brief small:after {content:'コース図 ›';font-size:.75rem}
+ #brief strong {display:none}
+ .raceOn .speed {display:none}
+}
+#itemScore {color:#fbd686;font-size:.85rem}
+#atlas #toggleGuide {padding:.5em .8em;color:#92f7e4;font-size:.9em}
+@media (max-width:600px) and (max-height:600px) {
+ #atlas footer {font-size:.78rem;letter-spacing:0}
+}
+
+/* 走行を中央に残し、順位表と操作ボタンを左右に分ける。 */
+#summary.cinematic {
+  left:auto; right:var(--right); top:50%; transform:translateY(-50%);
+  width:clamp(122px,23%,15rem); display:flex; flex-direction:column;
+  background:transparent; border:none; box-shadow:none; padding:.3rem;
+}
+#summary.cinematic>:not(button), #summary.cinematic #standings,
+#summary:not(.cinematic) #runDetails,#summary.cinematic #swap {display:none}
+#summary.cinematic button {margin:.2rem 0; background-color:#111e31ed}
+#summary.cinematic .primary {background:var(--accent);order:-2}
+#summary.cinematic #challenge {order:-3}
+#summary.cinematic #again:not(.primary) {order:-1}
+/* フィニッシュの文字が出ている間は操作欄も待機する。 */
+#summary.cinematic.arriving {animation:showActions .18s ease-out .9s backwards}
+@keyframes showActions {from {opacity:0;pointer-events:none} to {opacity:1}}

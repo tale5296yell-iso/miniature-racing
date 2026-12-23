@@ -1,0 +1,40 @@
+/* 左上の計器に追従。地図、中央のカーブ予告、左手の操作には触れない。 */
+#itemHud {
+  position:absolute;
+  top:calc(100% + .55rem);
+  left:0;
+  display:grid;
+  justify-items:start;
+  gap:.28rem;
+  pointer-events:none;
+  white-space:nowrap;
+  font-size:max(12px,.9rem);
+  font-weight:800;
+  line-height:1.25;
+}
+#gap:not([hidden]) ~ #itemHud { top:calc(100% + 3.1rem) }
+#itemHud [data-icon=tape] { --ink:#ffda70 }
+#itemHud [data-icon=jump] { --ink:#6cffee }
+#itemHud [data-icon=crash] { --ink:#ffab84 }
+#itemHud [data-icon=contact] { --ink:#ffe39c }
+#itemHud [data-icon=pencil] { --ink:#ffaf79 }
+#itemHud > div {
+  display:flex;
+  align-items:center;
+  gap:.42em;
+  padding:.29em .8em .29em .44em;
+  border:1px solid #ffffff42;
+  border-left:.22em solid var(--ink);
+  border-radius:.35em .88em .88em .35em;
+  color:#fff;
+  background:linear-gradient(115deg,#23364bf5,#0b1728ea);
+  box-shadow:0 2px 7px #160e2333;
+}
+#itemHud svg { width:1.5em; height:1.5em; color:var(--ink) }
+#itemHud > :first-child { background:#74281df2; border-color:var(--ink) }
+#itemHud > :last-child { color:var(--ink); background:var(--glass) }
+@media (max-width:470px) and (max-height:470px) {
+  /* 中央の予告と横に並べられないときは、その下へ。 */
+  #itemHud { top:calc(100% + 3.1rem); gap:.14rem }
+  #itemHud > div { padding-block:.12em }
+}

@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#15202a">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>ISO RACING ｜ いそレーシング v25</title>
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <canvas id="view" aria-label="夕暮れのテーブルを走るミニカー"></canvas>
+  <main>
+    <section id="garage" hidden></section>
+    <section id="menu" hidden aria-label="ホーム">
+      <div class="brand">
+        <svg viewBox="0 0 359 48" role="img" aria-label="ISO RACING">
+          <g transform="translate(12 3) skewX(-15)" fill="#6cffe6">
+            <path d="M0 0h4v41H0zM8 0h8v41H8z"/>
+            <g fill="white"><path d="M21 0h12v41H21zM72 0v10H49v6h17l6 6v13l-6 6H37V31h23v-6H43l-6-6V6l6-6z"/>
+              <path fill-rule="evenodd" d="M83 0h25l7 7v27l-7 7H83l-7-7V7zm5 10v21h15V10z"/></g>
+            <path fill="#ffcf65" fill-rule="evenodd" d="M128 0h31l6 6v14l-6 6 8 15h-13l-7-14h-7v14h-12zm12 10v8h13v-8zm27 31L180 0h19l13 41h-13l-2-8h-15l-2 8zm18-17h9l-4.5-16zM220 0h28v11h-23v19h23v11h-28l-7-7V7zM252 0h12v41h-12zm17 0h13l13 23V0h11v41h-13l-13-22v22h-11zm48 0h29v10h-24v21h13v-6h-8v-9h19v25h-29l-7-7V7z"/>
+          </g>
+        </svg>
+        <span>いそレーシング</span><small>v25</small>
+        <button id="install" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>ホームに追加</button>
+      </div>
+      <div class="dock">
+        <button id="choose"><span>マシン選択</span><strong id="machine"></strong><i>›</i></button>
+        <button id="options"><svg viewBox="0 0 24 24"><path d="M3 6h10m4 0h4M3 12h3m4 0h11M3 18h11m4 0h3"/><circle cx="15" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg>設定</button>
+        <button id="flip" hidden>反転</button>
+      </div>
+      <div class="panel">
+        <fieldset class="modes" aria-label="モード選択">
+          <button id="raceMode" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 22V3h16v12H4"/><path fill="currentColor" stroke="none" d="M4 3h5.33v6H4zm5.33 6h5.34v6H9.33zm5.34-6H20v6h-5.33z"/></svg>レース</button>
+          <button id="timeMode" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="M9 2h6m-3 0v4m6 2 2-2m-8 8 3-4"/></svg>タイムアタック</button>
+          <button id="ghostMode" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 21V11a8 8 0 1 1 16 0v10l-4-3-4 3-4-3zM9 10v2m6-2v2"/></svg>過去の自分</button>
+        </fieldset>
+        <div id="brief">
+          <svg id="trackIcon" aria-hidden="true"></svg>
+          <span><small id="tourCount">コース選択</small><strong id="venue">夕暮れの石橋</strong></span>
+          <b id="direction">順走</b>
+        </div>
+        <div class="settingRow"><span>スピード</span>
+          <fieldset aria-label="スピード">
+            <button id="original" aria-pressed="true">50<small>cc</small></button>
+            <button id="sport" aria-pressed="false">100<small>cc</small></button>
+            <button id="technical" aria-pressed="false">150<small>cc</small></button>
+          </fieldset>
+        </div>
+        <div id="fieldOptions">
+          <div class="settingRow"><span>ライバル</span>
+            <fieldset aria-label="ライバルの強さ">
+              <button id="easy" aria-pressed="false">やさしい</button>
+              <button id="normal" aria-pressed="true">標準</button>
+              <button id="hard" aria-pressed="false">手ごわい</button>
+            </fieldset>
+          </div>
+          <div class="settingRow"><span>出走台数</span>
+            <fieldset aria-label="自分を含む出走台数">
+              <button id="grid4" aria-pressed="false">4台</button>
+              <button id="grid6" aria-pressed="true">6台</button>
+              <button id="grid8" aria-pressed="false">8台</button>
+            </fieldset>
+          </div>
+          <div class="settingRow"><span>周回数</span>
+            <fieldset id="lapOptions" aria-label="レースの周回数">
+              <button id="laps1" aria-pressed="false">1周</button>
+              <button id="laps2" aria-pressed="true">2周</button>
+              <button id="laps3" aria-pressed="false">3周</button>
+              <button id="laps5" aria-pressed="false">5周</button>
+            </fieldset>
+          </div>
+        </div>
+        <div id="recordInfo" hidden aria-live="polite"><strong id="recordTitle"></strong><span id="recordNote"></span></div>
+        <button class="go" id="race">コース選択へ</button>
+      </div>
+    </section>
+    <section id="installHelp" aria-label="アプリの追加" hidden>
+      <div>
+        <h1>ホーム画面から全画面で起動</h1>
+        <p id="installSteps"></p>
+        <p>追加後は「いそレーシング」のアイコンから起動してください。起動には通信が必要です。</p>
+        <button id="closeInstall" class="primary">ゲームに戻る</button>
+      </div>
+    </section>
+    <section id="settings" hidden aria-label="設定">
+      <header><h1>設定</h1><span id="size"></span><button id="closeOptions">ホームへ</button></header>
+      <div class="switches">
+        <fieldset aria-label="画質"><button id="high" aria-pressed="true">C 質感</button><button id="low" aria-pressed="false">軽量</button></fieldset>
+        <fieldset aria-label="操作"><button id="buttonsMode" aria-pressed="false">左右ボタン</button><button id="stickMode" aria-pressed="true">仮想スティック</button></fieldset>
+      </div>
+      <div class="switches">
+        <fieldset aria-label="壁の戻り"><span>壁の戻り</span><button id="wallLegacy" aria-pressed="false">速い</button>
+          <button id="wallA" aria-pressed="true">0.55秒</button><button id="wallB" aria-pressed="false">0.75秒</button></fieldset>
+        <button id="sound" aria-pressed="false">音 オフ</button><button id="lines" aria-pressed="true">流線 オン</button>
+      </div>
+      <div class="switches">
+        <button id="drift" aria-pressed="true">ドリフト オン</button><button id="smoke" aria-pressed="true">煙 オン</button>
+        <button id="expand">全画面</button><button id="auto">自動 1周</button>
+      </div>
+      <div id="guide">
+        <b id="steerHelp"></b>　自動加速・離すとその向きに直進　／　キーボードは ← → と空白
+        <div id="driftHelp"><span id="entryHelp"></span>深く曲がると減速。ブレーキ長押しでドリフト、金色で離すと加速。</div>
+      </div>
+    </section>
+    <section id="atlas" hidden aria-label="コース選択">
+      <header>
+        <button id="leaveAtlas" aria-label="選択をやめてホームへ">‹　ホーム</button>
+        <b class="tourTitle">ISO TOUR</b><span id="trophies"></span>
+        <span id="saveStatus"></span>
+      </header>
+      <div class="tourBody">
+        <nav id="stageList" aria-label="コース一覧"></nav>
+        <article aria-live="polite">
+          <div class="panorama">
+            <img id="vista" alt="">
+            <div class="courseHeadline">
+              <small id="sceneName"></small>
+              <h1 id="atlasName"></h1>
+              <div id="trackStats"></div>
+            </div>
+            <svg id="layout" role="img" aria-label="コースの順路と発進位置"></svg>
+            <fieldset aria-label="走行方向"><button id="normalCourse" aria-pressed="true">順走</button><button id="reverseCourse" aria-pressed="false">逆走</button></fieldset>
+          </div>
+          <div id="briefing">
+            <div id="forwardTips"></div><div id="reverseTips" hidden></div>
+            <div id="itemGuide" hidden></div>
+            <button id="toggleGuide">仕掛けを見る</button>
+          </div>
+          <div class="incentive"><div id="prize"></div><b id="tourGoal"></b></div>
+        </article>
+      </div>
+      <footer><div><small id="raceModeLabel"></small><div id="raceInfo"></div></div>
+        <button class="primary" id="closeAtlas">スタート</button>
+      </footer>
+    </section>
+    <section id="run" hidden>
+      <div id="streaks" aria-hidden="true" hidden></div>
+      <div class="hud">
+        <div class="meters">
+          <strong id="rank" hidden></strong><b id="lap" hidden></b>
+          <span id="time" aria-label="走行時間"></span>
+          <span class="speed" aria-label="旧テクニカルの最高速に対する速度"><b id="speed"></b><i id="throttle"></i></span>
+          <div id="gap" hidden>前走比 <b id="delta"></b></div>
+        </div>
+        <div class="course">
+          <progress id="progress" aria-label="ゴールまでの進み具合"></progress>
+          <span class="flag" aria-hidden="true"></span>
+        </div>
+        <div class="actions"><span id="mode"></span><button id="mute" hidden>消音</button><button id="stop">中断</button></div>
+      </div>
+      <svg id="map" role="img" aria-label="レースの現在地。水色の矢印が自分、色付きの丸がライバル"></svg>
+      <div id="lapBanner" hidden></div>
+      <div id="warning" role="status" hidden>
+        <svg viewBox="0 0 22 20" aria-hidden="true">
+          <path d="M19 18v-6Q19 7 14 7H3m5-5L3 7l5 5"/>
+        </svg>
+        <span id="bend"></span>
+      </div>
+      <div id="stick" hidden aria-hidden="true">
+        <div id="stickOrigin" hidden></div>
+        <div id="stickKnob" hidden></div>
+        <svg id="stickGauge" hidden viewBox="0 0 138 27" fill="none" stroke-linecap="round">
+          <rect x=".5" y=".5" width="137" height="26" rx="13" fill="#0c1b27d9" stroke="#ffffff75"/>
+          <path d="M12 10l-4 3.5 4 3.5 M126 10l4 3.5-4 3.5" stroke="white" stroke-width="1.6"/>
+          <path d="M21 9v8m12-6v4m12-6v8m12-6v4m24-4v4m12-6v8m12-6v4m12-6v8" stroke="#ffffff99" stroke-width="1.3"/>
+          <line id="stickLine" x1="69" y1="13.5" y2="13.5" stroke="#37c7ae" stroke-width="4"/>
+          <path d="M69 5v18" stroke="white" stroke-width="2"/>
+          <circle id="stickDot" cy="13.5" r="5.2" fill="#77ffe6" stroke="#16423c"/>
+        </svg>
+      </div>
+      <div id="pad" hidden>
+        <div class="steering">
+          <button aria-label="左へ" id="left"><svg viewBox="0 0 32 32"><path d="M21 5 10 16 21 27"/></svg></button>
+          <button aria-label="右へ" id="right"><svg viewBox="0 0 32 32"><path d="M11 5 22 16 11 27"/></svg></button>
+        </div>
+        <button id="brake">
+          <svg viewBox="0 0 64 44" aria-hidden="true" focusable="false">
+            <defs>
+              <linearGradient id="pedalMetal" x2=".75" y2="1">
+                <stop stop-color="#fff"/><stop offset=".42" stop-color="#c0cfde"/>
+                <stop offset=".52" stop-color="#f7fbff"/><stop offset="1" stop-color="#95a6b9"/>
+              </linearGradient>
+            </defs>
+            <g transform="translate(13 1) skewX(-14)">
+              <path d="M18 0h10v10H18zM0 17h46v18q0 6-6 6H6q-6 0-6-6z" fill="#526279"/>
+              <rect y="7" width="46" height="31" rx="6" fill="url(#pedalMetal)" stroke="#fff"/>
+              <path d="M8 15h.1M18 15h.1M28 15h.1M38 15h.1M8 23h.1M18 23h.1M28 23h.1M38 23h.1M8 31h.1M18 31h.1M28 31h.1M38 31h.1" stroke="#162132" stroke-width="5"/>
+            </g>
+          </svg>
+          <span>ブレーキ</span>
+        </button>
+      </div>
+    </section>
+    <section class="card" id="summary" hidden>
+      <div class="result"><h2 id="finish"></h2><span id="hits"></span><span id="boosts"></span></div>
+      <div id="verdict" hidden></div>
+      <div id="itemScore" hidden></div>
+      <div id="score"></div><div id="split"></div>
+      <table>
+        <thead><tr><th>設定</th><th>壁の戻り</th><th>タイム</th><th>壁接触</th><th>加速</th><th>平均 fps</th><th>遅い側 5%</th><th>最長</th><th>33.3 ms 超</th></tr></thead>
+        <tbody id="history"></tbody>
+      </table>
+      <p id="note">接触は壁のみ。直近5走を表示。描画間隔からの推定値です。ページを閉じると消えます。</p>
+      <button id="standings">順位表に戻る</button>
+      <button id="runDetails">走行データ</button>
+      <button id="challenge" class="primary" hidden>前の走りに挑戦</button>
+      <button id="tourResult" hidden></button>
+      <button id="again" class="primary">もう一度</button>
+      <button id="swap" hidden></button>
+      <button id="back">ホームへ</button>
+    </section>
+    <div id="notice" role="status">模型を準備中…</div>
+  </main>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,65 @@
+#atlas {
+  position:absolute;inset:0;container-type:size;border:0;border-radius:0;
+  grid-template-rows:11% minmax(0,1fr) 15%;gap:2.5vmin;
+  padding:var(--top) var(--right) var(--bottom) var(--left);
+  background:radial-gradient(ellipse at 55% -30%,#253b54,transparent 69%),linear-gradient(115deg,#101b2a,#060e1b);
+  font-size:min(1.84cqw,4.2cqh)
+}
+#atlas header,#atlas footer {gap:1.6cqw;justify-content:flex-start;font-size:min(2cqw,4.5cqh)}
+#atlas #leaveAtlas {padding:0 1em;font-size:.93em}
+#atlas .tourTitle {font:italic 1000 min(3.25cqw,7.1cqh)/1.24 system-ui;letter-spacing:-.04em}
+#atlas #saveStatus {margin-left:auto;font-size:.8em;color:#b9cfe4}
+#trophies,#prize,#stageList span {display:flex;align-items:center;gap:.45em;font-weight:800}
+#trophies {color:#ffcf68}
+#trophies svg,#prize svg,#stageList span svg {width:1.15em;height:1.15em}
+#atlas .tourBody {display:grid;grid-template-columns:29% minmax(0,1fr);gap:1.9cqw;min-height:0}
+#stageList {display:grid;gap:2cqh;grid-template-rows:repeat(3,minmax(0,1fr));min-height:0}
+#atlas #stageList button {
+  position:relative;overflow:hidden;isolation:isolate;text-align:left;color:white;
+  border:1px solid #a3bbd14f;display:flex;flex-direction:column;justify-content:center;
+  background:#0b1a2e;border-radius:1.3cqw;padding:0 1.45cqw;font-size:min(1.75cqw,3.9cqh);
+  text-shadow:0 1px 4px #030c1a
+}
+#stageList button:before {content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(101deg,#050f20ed,#07132c9e 49%,#06122611 90%),linear-gradient(0deg,#0612278c,transparent 65%)}
+#atlas #stageList button[aria-pressed=true] {border-color:var(--tint);box-shadow:inset 0 0 0 .19cqw var(--tint),0 0 1.2cqw #0009}
+#stageList button[aria-pressed=true]:after {content:'';position:absolute;right:1cqw;width:.65em;height:.65em;transform:rotate(-45deg);border:solid white;border-width:0 .2em .2em 0;filter:drop-shadow(0 1px 2px #000)}
+#stageList img,#vista {position:absolute;width:100%;height:100%;inset:0;object-fit:cover;z-index:-2}
+#stageList img {object-position:center 42%}
+#stage1 img {object-position:center 18%}
+#atlas #stageList small,#atlas #sceneName {font:italic 850 .8em system-ui;letter-spacing:.1em;color:var(--tint)}
+#stageList strong {font-size:1.32em;line-height:1.6}
+#stageList span {font-size:.85em;color:#f5f8ff}
+#atlas article {min-height:0;display:grid;grid-template-rows:minmax(0,1fr) 19% 10%;font-size:min(1.84cqw,4.2cqh)}
+.panorama {isolation:isolate;overflow:hidden;position:relative;border-radius:1.35cqw;box-shadow:inset 0 0 0 1px #ffffff40}
+.panorama:before {content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(0deg,#040a16ee,transparent 56%),linear-gradient(32deg,#07101dd9,transparent 54%)}
+#vista {object-position:center 43%}
+.courseHeadline {position:absolute;left:2cqw;bottom:2.6cqh;text-shadow:0 .1em .3em #010614}
+#atlas #sceneName {font-size:.88em;color:var(--tone);border-left:.3em solid;padding-left:.66em;white-space:pre}
+#atlas h1 {font-size:1.96em;line-height:1.33;letter-spacing:.02em;margin:0 0 .1em;font-weight:900}
+#trackStats {font-weight:750;font-size:.91em}
+#atlas #layout {position:absolute;right:1.6cqw;bottom:2.6cqh;width:26%;height:56%;filter:drop-shadow(0 2px 3px #02081c)}
+#atlas .panorama fieldset {position:absolute;top:2cqh;right:1.1cqw;height:10cqh;border:1px solid #ffffff54;gap:.18em;padding:.17em;background:#081323eb;font-size:.96em}
+#atlas .panorama fieldset button {border:0;padding:0 1.05em;background:transparent;box-shadow:none;border-radius:.48em}
+#atlas .panorama button[aria-pressed=true] {background:var(--tone);color:#07111a;font-weight:850}
+#atlas fieldset button:disabled {opacity:1}
+#briefing,.incentive {display:flex;align-items:center;justify-content:space-between;gap:1.35cqw}
+#briefing {line-height:1.43;font-size:.93em;color:#e5eef8}
+#atlas #toggleGuide {height:80%;padding:0 .85em;color:var(--tone);font-size:.94em;border-color:#ffffff36;background:#172334}
+.incentive {border-top:1px solid #ffffff26;padding-top:1.5cqh;font-size:.87em;white-space:nowrap}
+#tourGoal {color:#ffdf9d}
+#atlas footer {justify-content:space-between;padding-top:1.6cqh;line-height:1.2;letter-spacing:.03em}
+#atlas #raceModeLabel {letter-spacing:.08em;color:#88e7dc;font-size:.73em}
+#raceInfo {color:white;font-size:.96em;font-weight:800;margin-top:.47cqh}
+#atlas #closeAtlas {width:29%;font-size:1.24em;font-weight:900;border:0;background:linear-gradient(117deg,#ffe395,#ffb942);color:#211709;box-shadow:inset 0 -.16em #c58834}
+#closeAtlas:enabled:after {content:'›';margin-left:1em;font-weight:900}
+#atlas #closeAtlas:disabled {background:#27364a;color:#c7d6e5;box-shadow:none;opacity:1}
+#summary #tourResult {display:none}
+#summary.cinematic #tourResult {
+  display:grid;gap:.14em;color:#9cf8e5;border-color:#54dfc6;
+  font-size:.93em;padding:.58em .16em;order:-4;line-height:1.2
+}
+#tourResult span {font-size:.85em;color:#fff}
+#summary.cinematic:has(#tourResult:not([hidden])) button {min-height:0;padding-block:.6em}
+#split .bestLap {color:#7af4d9}
+#split .bestLap:before {content:'BEST ';font-weight:900;font-style:italic}
+#menu #brief #tourCount {letter-spacing:.035em}
