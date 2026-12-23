@@ -1,0 +1,14 @@
+<main>
+<canvas id="room"></canvas>
+<header><button id="cancel">戻る</button><div class="logo"><i></i><i></i><i></i></div><h1>マシン選択</h1><span class="small" id="count"></span><button id="compare"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 17V9m7 8V3m7 14V6"/></svg>性能比較</button></header>
+<section id="viewer"><canvas id="model" aria-label="車体を左右にドラッグで回転。左右キーでも回転できます" tabindex="0"></canvas><div id="fallback" hidden><img alt="" hidden>3D表示を利用できません</div><button id="reset" aria-label="初期の角度に戻す"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 16C-3 13 1 6 12 6s15 9 0 11m3-4-4 4 4 4"/></svg>角度を戻す</button><span id="hint">360°　ドラッグで回転</span></section>
+<section id="info" aria-live="polite"><div class="class"><span id="idx"></span>／<span id="type"></span></div><h2 id="carname"><span id="name"></span><span id="kana"></span></h2><p id="tagline"></p><div id="stats"></div><div id="legend">MICA を100とした性能指数　｜　白線は100</div></section>
+<nav id="choices" aria-label="マシン一覧"></nav><button id="confirm"><span>この車を選ぶ</span><span id="condition" aria-live="polite"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m8 5 7 7-7 7m8-14 7 7-7 7"/></svg></button>
+</main>
+<div id="overlay" hidden>
+  <section id="comparison" role="dialog" aria-modal="true" aria-labelledby="title">
+    <div id="heading"><b id="title">性能比較</b><button id="close">閉じる</button></div>
+    <table id="details"></table>
+    <p>MICA ＝ 100。旋回は横グリップ、制動はブレーキの強さ。金色は各項目の最高値。車名をタップしてプレビュー。</p>
+  </section>
+</div>

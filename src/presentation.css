@@ -1,0 +1,98 @@
+#presentation {
+  position:absolute; inset:0; container-type:size;
+  pointer-events:none; white-space:nowrap; overflow:hidden;
+  --mint:#6cffe6; --gold:#ffcf65; --ink:#071426
+}
+.signal {
+  position:absolute; top:max(18cqh,calc(var(--top) + 49px)); left:50%;
+  transform:translateX(-50%); text-align:center
+}
+.signalMark {
+  display:flex; justify-content:center; align-items:center; gap:3cqh;
+  transform:skew(-14deg); color:white; --lamp:#ff6046;
+  filter:drop-shadow(0 .8cqh 0 var(--ink)) drop-shadow(0 .5cqh 1cqh #16071670)
+}
+.signalMark svg {
+  display:block; height:min(14cqh,8cqw); width:auto; overflow:visible;
+  fill:currentColor; stroke:var(--ink); stroke-width:4px;
+  paint-order:stroke; stroke-linejoin:round
+}
+.signalMark::before,.signalMark::after {
+  content:''; width:7cqh; height:3cqh; border:.48cqh solid var(--ink);
+  background:repeating-linear-gradient(to right,var(--lamp) 0 24%,var(--ink) 24% 38%)
+}
+.signalMark[data-label="2"] { --lamp:#ff9853 }
+.signalMark[data-label="1"] { --lamp:var(--gold); color:var(--gold) }
+.signalMark[data-label="GO!"] { --lamp:var(--mint); color:var(--mint) }
+.signal:has([data-label="FINISH!"]) { top:23%; left:50% }
+.signalMark[data-label="FINISH!"] { color:var(--gold); gap:2cqh }
+.signalMark[data-label="FINISH!"] svg { height:min(17cqh,12cqw) }
+.signalMark[data-label="FINISH!"]::before,.signalMark[data-label="FINISH!"]::after {
+  height:6cqh; width:8cqh; border:none;
+  background:conic-gradient(white 25%,var(--ink) 0 50%,white 0 75%,var(--ink) 0) 0 0/4cqh 4cqh
+}
+.dashWin {
+  display:inline-block; margin-top:2.5cqh; padding:.2em .9em;
+  font-size:min(4.2cqh,2.5cqw); font-weight:900; transform:skew(-8deg);
+  background:var(--gold); color:var(--ink); box-shadow:.24em .22em var(--ink)
+}
+.dashHint {
+  position:absolute; right:var(--right); bottom:calc(var(--bottom) + min(25cqh,8rem) + 3cqh);
+  padding:.32em .8em; border-radius:.5em; text-align:center;
+  font-size:min(4cqh,max(10px,2.55cqw)); font-weight:800; line-height:1.35;
+  color:white; background:var(--ink); border:1px solid #ffffff59;
+  box-shadow:0 .2em .65em #0003
+}
+.dashHint::after {
+  content:''; position:absolute; top:100%; right:34%; border:.6em solid transparent;
+  border-top-color:var(--ink)
+}
+.dashHint b { display:block; font-size:1.13em; color:var(--gold) }
+.dashHint.press { background:var(--gold); border-color:white; color:var(--ink) }
+.dashHint.press b { color:inherit }
+.dashHint.press::after { border-top-color:var(--gold) }
+.dashHint.hold { border-color:var(--mint) }
+.dashHint.hold b { color:var(--mint) }
+
+/* 下端の車は隠さず、8台でも一覧のまま。 */
+.standings {
+  position:absolute; top:50%; transform:translateY(-50%);
+  display:grid; gap:.7em; width:38cqw; padding:1.1em 3cqw 1.1em var(--left);
+  font-size:min(1.9cqw,3.8cqh); font-weight:750; font-variant-numeric:tabular-nums;
+  background:linear-gradient(110deg,#12283dfc,#081425ed);
+  clip-path:polygon(0 0,100% 0,95% 100%,0 100%)
+}
+.standings header {
+  display:flex; justify-content:space-between; align-items:center; gap:.5em;
+  font-size:1.9em; font-weight:950; font-style:italic; line-height:1.2
+}
+.standings header span { color:var(--gold) }
+.standings ol { display:grid; gap:.15em; margin:0; padding:0; list-style:none }
+.standings li {
+  display:flex; align-items:center; gap:.55em; padding:0 .55em;
+  line-height:1.93; background:#d1efff12; color:#dcecf9
+}
+.standings li b { min-width:1.2em; text-align:center; font-size:1.1em; font-style:italic }
+.standings li:not(.self){box-shadow:inset .26em 0 var(--car)}
+.standings li span { overflow:hidden; text-overflow:ellipsis }
+.standings li em { font-size:.82em; font-style:normal }
+.standings li time { margin-left:auto; font-weight:800 }
+.standings li.self {
+  background:linear-gradient(106deg,var(--mint),#4bded1); color:var(--ink);
+  box-shadow:inset .22em 0 white
+}
+.standings.solo header { display:grid; gap:.14em; font-size:2.6em }
+.standings.solo header span { font-size:.47em; font-style:normal }
+.standings.solo li b,.standings.solo li time { display:none }
+@container (width < 520px) {
+  .standings { width:40cqw; font-size:min(2.45cqw,4cqh) }
+  .standings header { font-size:1.55em }
+  .standings li { padding:0 .28em; gap:.26em }
+  .standings li b { min-width:1em }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .signalMark svg { animation:lightUp .21s ease-out }
+  .standings,.dashWin { animation:arrival .32s ease-out }
+  @keyframes lightUp { from { transform:scale(1.13) } }
+  @keyframes arrival { from { opacity:0; translate:-4cqw } }
+}
