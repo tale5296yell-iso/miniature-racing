@@ -1,7 +1,138 @@
 <!doctype html>
 <html lang="ja">
 <head>
-  <meta charset="UTF-8">
+  <meta charset="UTF-8"><script>(function installOnline(origin,expiry) {
+  function takeInvitation() {
+    const hash=location.hash
+    if (!hash.startsWith('#join=')) return ''
+    history.replaceState(history.state,'',location.pathname+location.search)
+    return /^#join=[a-f0-9]{32}$/.test(hash) ? hash.slice(6) : ''
+  }
+  let initial=takeInvitation()
+  document.addEventListener('DOMContentLoaded',()=>{
+    const main=document.querySelector('main')
+    const menu=document.getElementById('menu')
+    const button=document.getElementById('onlineTrial')
+    const end=Date.parse(expiry)
+    let current,expiryTimer
+    // 戻り先はURLの断片に依存しない。招待番号は履歴の状態にも残さない。
+    function markHome(){
+      if(!history.state?.isoHome && !history.state?.isoOnline) history.replaceState({isoHome:true},'')
+    }
+    markHome()
+    function available(){
+      clearTimeout(expiryTimer)
+      const remaining=end-Date.now()
+      const open=remaining>0
+      button.disabled=!open
+      button.lastElementChild.textContent=open?'テスト':'受付終了'
+      button.setAttribute('aria-label',open?'オンライン対戦（テスト）':'オンライン対戦（受付終了）')
+      if(open) expiryTimer=setTimeout(available,Math.min(2147483647,remaining))
+      return open
+    }
+    function show(invite='',fromHash=false){
+      if(current || menu.hidden || !available()) return
+      const panel=document.createElement('div')
+      panel.id='onlinePanel'
+      const frame=document.createElement('iframe')
+      frame.id='onlineFrame'
+      frame.title='オンライン対戦（テスト）'
+      frame.referrerPolicy='no-referrer'
+      frame.setAttribute('sandbox','allow-scripts allow-same-origin')
+      frame.allow='clipboard-write'
+      frame.src=origin+'/'+(invite?'#'+invite:'')
+      const notice=document.createElement('div')
+      const message=document.createElement('p')
+      message.setAttribute('role','status')
+      message.textContent='オンライン対戦を開いています…'
+      const back=document.createElement('button')
+      back.textContent='ホームへ戻る'
+      notice.append(message,back)
+      panel.append(frame,notice)
+      const session=current={frame,notice,message,back,panel}
+      back.onclick=requestHome
+      if(fromHash) history.replaceState({isoOnline:true},'')
+      else if(!history.state?.isoOnline){
+        markHome()
+        history.pushState({isoOnline:true},'')
+      }
+      main.inert=true
+      document.body.append(panel)
+      back.focus()
+      session.loadTimer=setTimeout(()=>{
+        message.textContent='対戦画面を開けません。試験の受付時間と通信環境をご確認ください。'
+      },15000)
+    }
+
+    function finish(lost){
+      const s=current
+      clearTimeout(s.closeTimer)
+      clearTimeout(s.loadTimer)
+      s.panel.remove()
+      current=null
+      main.inert=false
+      available()
+      if(lost){
+        const hint=document.createElement('p')
+        hint.className='onlineHint'
+        hint.setAttribute('role','status')
+        hint.textContent='退出を確認できませんでした。部屋が使用中なら約1分後にお試しください。'
+        menu.append(hint)
+        setTimeout(()=>hint.remove(),7000)
+      }
+      button.focus()
+    }
+    function closeFrame(){
+      const s=current
+      if(!s || s.closing) return
+      s.closing=true
+      clearTimeout(s.backTimer)
+      if(!s.ready) return finish(false)
+      s.notice.hidden=false
+      s.message.textContent='退出しています…'
+      s.back.hidden=true
+      s.frame.inert=true
+      s.closeTimer=setTimeout(()=>finish(true),2600)
+      s.frame.contentWindow.postMessage('iso:close',origin)
+    }
+    function requestHome(){
+      const s=current
+      if(!s || s.closing || s.backTimer) return
+      if(!history.state?.isoOnline) return closeFrame()
+      // 履歴操作を拒否する環境でも閉じ込めない。
+      s.backTimer=setTimeout(closeFrame,600)
+      history.back()
+    }
+    window.addEventListener('message',event=>{
+      const s=current
+      if(!s || event.origin!==origin || event.source!==s.frame.contentWindow) return
+      if(s.closing){
+        if(event.data==='iso:closed' || event.data==='iso:lost') finish(event.data==='iso:lost')
+      }else if(event.data==='iso:ready'){
+        clearTimeout(s.loadTimer)
+        s.notice.hidden=true
+        s.ready=true
+      }else if(event.data==='iso:home') requestHome()
+    })
+    window.addEventListener('popstate',()=>{
+      if(current && history.state?.isoHome) closeFrame()
+    })
+    window.addEventListener('hashchange',()=>{
+      const invite=takeInvitation()
+      if(current){
+        // 対戦中の別の招待は開かず、追加された履歴だけを戻す。
+        if(!history.state?.isoOnline && !history.state?.isoHome) history.back()
+        return
+      }
+      if(invite && !menu.hidden && available()) show(invite,true)
+      else markHome()
+    })
+    window.addEventListener('pageshow',available)
+    button.onclick=()=>show()
+    if(available() && initial) show(initial)
+    initial=''
+  },{once:true})
+})('https://miniature-racing-family-trial.kondate-home.workers.dev','2026-12-25T00:00:00Z')</script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#15202a">
   <link rel="manifest" href="/manifest.webmanifest">
@@ -4803,6 +4934,11 @@ void main() {
 #onlineTrial svg{width:1.35em;height:1.35em;fill:currentColor}
 #onlineTrial small{font-size:.73em;padding:.16em .45em;background:#0b3745;color:#a2fff0;border-radius:.4em;letter-spacing:0}
 #menu #onlineTrial:disabled{background:#102635eb;color:#c6d6de;border-color:#8ba9b3;opacity:1}
+.onlineHint{position:absolute;bottom:5%;left:5%;width:90%;padding:1em;text-align:center;border-radius:.5em;background:#0b2238;color:white;pointer-events:none;z-index:10}
+#onlinePanel{position:fixed;inset:0;z-index:9999;background:#081626}
+#onlineFrame,#onlinePanel>div{position:absolute;inset:0;width:100%;height:100%;border:0}
+#onlinePanel>div{display:grid;place-content:center;justify-items:center;gap:1.5em;text-align:center;padding:5vmin;background:linear-gradient(150deg,#19334b,#081626)}
+#onlinePanel button{padding:.8em 2.5em;background:#ffd073;color:#171c24;font-weight:bold;border-radius:.6em}
 </style></head>
 <body>
   <canvas id="view" aria-label="夕暮れのテーブルを走るミニカー"></canvas>
@@ -5038,30 +5174,5 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 -->
-<script>
-(()=>{
-  const button=document.getElementById('onlineTrial')
-  const end=Date.parse('2026-12-25T00:00:00Z')
-  function available(){
-    const open=Date.now()<end
-    button.disabled=!open
-    button.lastElementChild.textContent=open?'テスト':'受付終了'
-    button.setAttribute('aria-label',open?'オンライン対戦（テスト）':'オンライン対戦（受付終了）')
-    return open
-  }
-  let timer
-  function update(){
-    clearTimeout(timer)
-    if(available()) timer=setTimeout(update,Math.min(2147483647,Math.max(100,end-Date.now())))
-  }
-  window.addEventListener('pageshow',update)
-  button.onclick=()=>{
-    if(!available()) return
-    if(document.querySelector('#history tr') &&
-      !confirm('オンライン対戦に移ると、前走と一時記録は消える場合があります。移動しますか？')) return
-    location.assign('https://miniature-racing-family-trial.kondate-home.workers.dev/')
-  }
-  update()
-})()
-</script></body>
+</body>
 </html>
