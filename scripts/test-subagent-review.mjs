@@ -402,3 +402,113 @@ test('履歴外の未解決集計だけでも、差し替え前の合格や先�
     }
   }
 })
+
+test('履歴外に残る旧依頼は、同じ版の最後の依頼より後の公式回答を照合する', () => {
+  const removed = 'b'.repeat(40)
+  const request = {
+    id: 10,
+    user: { type: 'User' },
+    issue_url: 'repos/owner/demo/issues/19',
+    body: '@codex review\n対象の版 ' + removed,
+    created_at: '2026-12-28T01:00:00Z',
+  }
+  const before = '2026-12-28T00:59:00Z'
+  const after = '2026-12-28T01:01:00Z'
+  const next = { ...request, id: 11, created_at: '2026-12-28T01:02:00Z' }
+  const approval = {
+    user: bot, pull_request_url: 'repos/owner/demo/pulls/19',
+    id: 1, state: 'APPROVED', commit_id: removed, submitted_at: after,
+  }
+  const checkDocs = (comments, reviews = []) =>
+    check(undefined, { files: [{ filename: 'docs/guide.md' }], comments, reviews })
+  const done = { ...codexSummary(removed, false), created_at: after }
+  const current = { ...codexSummary(head, false), created_at: after }
+  for (const rest of [[], [current]]) {
+    const start = [request, ...rest]
+    for (const extra of [
+      [],
+      [{ ...done, created_at: before }],
+      [{ ...done, user: { type: 'User' } }],
+      [{ ...done, issue_url: 'elsewhere' }],
+      [done, next],
+      [{ ...done, ...codexSummary(removed, true) }],
+    ]) assert.match(checkDocs([...start, ...extra]).join(), /Codex/)
+    assert.deepEqual(checkDocs([...start, done]), [])
+    const short = { ...done, ...codexSummary(removed.slice(0, 10), false) }
+    assert.deepEqual(checkDocs([...start, short]), [])
+    const collision = codexSummary(removed.slice(0, 39) + 'f', false)
+    assert.match(checkDocs([...start, short, collision]).join(), /Codex/)
+    assert.deepEqual(checkDocs(start, [approval]), [])
+    assert.match(checkDocs([...start, next], [approval]).join(), /Codex/)
+  }
+})
+
+test('履歴外の行指摘は正式な P2・P3 だけで現版の公式確認がある場合に限り許容する', () => {
+  const removed = 'b'.repeat(40)
+  const common = { user: bot, pull_request_url: 'repos/owner/demo/pulls/19' }
+  const review = { ...common, id: 1, state: 'COMMENTED', commit_id: removed }
+  const line = {
+    ...common, id: 2, pull_request_review_id: 1, original_commit_id: removed, commit_id: head,
+  }
+  const options = {
+    files: [{ filename: 'docs/guide.md' }],
+    comments: [codexSummary(head, false)],
+    reviews: [review],
+    inline: [{ ...line, body: '**[P2] 提案' }, { ...line, id: 3, body: 'P3：任意' }],
+  }
+  assert.deepEqual(check(undefined, options), [])
+  options.comments.push(codexSummary(removed, true))
+  assert.deepEqual(check(undefined, options), [])
+  assert.match(check(undefined, { ...options, comments: [] }).join(), /Codex/)
+  assert.match(check(undefined, { ...options, comments: [codexSummary(removed, true)] }).join(), /Codex/)
+  for (const patch of [
+    { body: 'P0 必須' }, { body: 'P1 重大' }, { body: '優先度不明' }, { body: 'P20 不明' },
+    { pull_request_review_id: 2 }, { pull_request_url: 'elsewhere' }, { id: 0 },
+  ]) {
+    const inline = [options.inline[0], { ...options.inline[1], ...patch }]
+    assert.match(check(undefined, { ...options, inline }).join(), /Codex/)
+  }
+  for (const patch of [{ state: 'PENDING' }, { state: 'APPROVED' }, { pull_request_url: 'elsewhere' }]) {
+    assert.match(check(undefined, { ...options, reviews: [{ ...review, ...patch }] }).join(), /Codex/)
+  }
+})
+
+test('履歴外の再依頼後の未解決集計に、前回の正式な P2 を流用できない', () => {
+  const removed = 'b'.repeat(40)
+  const request = {
+    id: 10,
+    user: { type: 'User' },
+    issue_url: 'repos/owner/demo/issues/19',
+    body: '@codex review\n対象の版 ' + removed,
+    created_at: '2026-12-28T01:00:00Z',
+  }
+  const previous = { ...request, id: 9, created_at: '2026-12-28T00:58:00Z' }
+  const summary = { ...codexSummary(removed, true), created_at: '2026-12-28T01:01:00Z' }
+  const common = { user: bot, pull_request_url: 'repos/owner/demo/pulls/19' }
+  const review = { ...common, id: 1, state: 'COMMENTED', commit_id: removed }
+  const line = {
+    ...common, id: 2, pull_request_review_id: 1, original_commit_id: removed, body: 'P2: 提案',
+  }
+  const options = {
+    files: [{ filename: 'docs/guide.md' }],
+    comments: [previous, request, summary, codexSummary(head, false)],
+    inline: [line],
+  }
+  const before = '2026-12-28T00:59:00Z'
+  for (const submitted_at of [before, request.created_at, undefined, '不明']) {
+    const reviews = [{ ...review, submitted_at }]
+    assert.match(check(undefined, { ...options, reviews }).join(), /未解決/)
+  }
+  const reviews = [
+    { ...review, submitted_at: before },
+    { ...review, id: 3, submitted_at: '2026-12-28T01:00:30Z' },
+  ]
+  const inline = [line, { ...line, id: 4, pull_request_review_id: 3, body: 'P3: 任意' }]
+  assert.deepEqual(check(undefined, { ...options, reviews, inline }), [])
+  const earlier = { ...summary, created_at: before }
+  const laterOnly = { reviews: reviews.slice(1), inline: inline.slice(1) }
+  for (const c of [earlier, { ...summary, body: summary.body.split(' -->')[0] }]) {
+    const comments = [previous, c, request, codexSummary(head, false)]
+    assert.match(check(undefined, { ...options, ...laterOnly, comments }).join(), /未解決/)
+  }
+})
