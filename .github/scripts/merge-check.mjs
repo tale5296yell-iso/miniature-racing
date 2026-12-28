@@ -231,6 +231,125 @@ function previousDoc(get, root, head, commits, risk) {
     : null
 }
 
+// 履歴の差し替えで一覧から消えた版についても、依頼の完了と行指摘を別々に照合する。
+function checkCodexHistory({ pull, commits, comments, reviews, lines, bot, evidence }) {
+  const byCodex = (item) =>
+    item.user?.type === 'Bot' && item.user.login === (bot || 'chatgpt-codex-connector[bot]')
+  const pending = new Map()
+  const requests = new Map()
+  const answered = (version, time) => {
+    if (Date.parse(time) > pending.get(version)) pending.delete(version)
+  }
+  for (const c of comments) {
+    if (c.user?.type !== 'User' || c.issue_url !== pull.issue_url) continue
+    const version = c.body?.match(/^@codex review\r?\n対象の版 ([a-f0-9]{40})(?:\s|$)/)?.[1]
+    if (!version || commits.includes(version)) continue
+    const date = Date.parse(c.created_at)
+    if (!Number.isSafeInteger(c.id) || c.id <= 0 || !Number.isFinite(date)) return false
+    if (!requests.has(version)) requests.set(version, [])
+    requests.get(version).push(date)
+    pending.set(version, Math.max(pending.get(version) ?? -Infinity, date))
+  }
+
+  const current = evidence(pull.head.sha)
+  const botReviews = new Map(reviews.filter(byCodex).map((r) => [r.id, r]))
+  const minor = /^(?:\*\*)?(?:<sub>)*!?\[?P[23](?= Badge\]|\]|\s|[：:])/u
+  const optionalReviews = new Set()
+  // 同じ版でも再依頼の前後は別の確認。時刻が境界と同じなら判別できない。
+  const period = (version, time) => {
+    const dates = requests.get(version)
+    if (!dates) return version
+    const t = Date.parse(time)
+    if (!Number.isFinite(t) || dates.includes(t)) return null
+    return version + ':' + dates.filter((date) => date < t).length
+  }
+  const optionalPeriods = new Set()
+  let inHistory = false
+  for (const line of lines) {
+    if (!byCodex(line) || line.in_reply_to_id != null) continue
+    const review = botReviews.get(line.pull_request_review_id)
+    if (!review || review.commit_id !== line.original_commit_id) return false
+    if (commits.includes(line.original_commit_id)) continue
+    // 先頭を過去の合格版に戻しても、履歴外の必須・不明な指摘は消せない。
+    if (
+      current !== 'clean' ||
+      review.state !== 'COMMENTED' ||
+      line.pull_request_url !== pull.url ||
+      !Number.isSafeInteger(line.id) ||
+      line.id <= 0 ||
+      typeof line.body !== 'string' ||
+      !minor.test(line.body.trimStart())
+    )
+      return false
+    optionalReviews.add(review.id)
+    const key = period(review.commit_id, review.submitted_at)
+    if (key) optionalPeriods.add(key)
+  }
+  const known = new Set([...commits, ...pending.keys()])
+  for (const r of botReviews.values()) {
+    if (r.state === 'DISMISSED') continue
+    if (commits.includes(r.commit_id)) {
+      inHistory = true
+      continue
+    }
+    if (
+      !sha(r.commit_id) ||
+      r.pull_request_url !== pull.url ||
+      !Number.isSafeInteger(r.id) ||
+      r.id <= 0 ||
+      (r.state !== 'APPROVED' && !optionalReviews.has(r.id))
+    )
+      return false
+    known.add(r.commit_id)
+    answered(r.commit_id, r.submitted_at)
+  }
+  // 行がなく集計だけが残る場合もある。短縮版は旧依頼・正式レビューの対象も含めて照合する。
+  const summaries = []
+  for (const c of comments) {
+    if (!byCodex(c) || c.issue_url !== pull.issue_url || typeof c.body !== 'string') continue
+    const marker = c.body.match(
+      /^(?:<!-- codex-pull-request-review-summary -->\r?\n)?<!-- codex-review-state:v1 ([^\r\n]+) -->(?:\r?\n|$)/,
+    )
+    if (!marker) {
+      if (/^<!-- codex-(?:pull-request-review-summary|review-state:)/.test(c.body)) return false
+      continue
+    }
+    let state
+    try {
+      state = JSON.parse(marker[1]).code_review
+    } catch {
+      return false
+    }
+    const ref = state?.commit_sha
+    if (typeof ref !== 'string' || !/^[0-9a-f]{10,40}$/.test(ref)) return false
+    if (sha(ref)) known.add(ref)
+    summaries.push({ state, time: c.updated_at ?? c.created_at })
+  }
+  for (const { state, time } of summaries) {
+    const matches = [...known].filter((version) => version.startsWith(state.commit_sha))
+    if (matches.length > 1) return false
+    if (commits.includes(matches[0])) {
+      inHistory = true
+      continue
+    }
+    if (
+      state.status !== 'completed' ||
+      typeof state.has_any_findings !== 'boolean' ||
+      typeof state.has_unresolved_findings !== 'boolean' ||
+      (state.has_unresolved_findings && !(state.has_any_findings && optionalPeriods.has(period(matches[0], time))))
+    )
+      return false
+    if (matches.length) answered(matches[0], time)
+  }
+  if (pending.size) return false
+  // 旧ラベルだけでは再確認を求めない。履歴内の確認は新しい版を優先する。
+  for (const version of commits.slice().reverse()) {
+    const status = version === pull.head.sha ? current : evidence(version)
+    if (status !== 'missing') return status === 'clean'
+  }
+  return !inHistory
+}
+
 function checkReviews({ get, repo, number, pull, labels, files, risk, bot }) {
   const root = 'repos/' + repo
   const pr = root + '/pulls/' + number
@@ -307,45 +426,7 @@ function checkReviews({ get, repo, number, pull, labels, files, risk, bot }) {
         reasons.push(fix.round + '回目の修正前の確認記録が不足しています')
     }
   }
-  // 旧ラベルだけでは外部の再確認を求めない。旧版の処理中・未解決・不明な記録は保留する。
-  const byCodex = (item) =>
-    item.user?.type === 'Bot' && item.user.login === (bot || 'chatgpt-codex-connector[bot]')
-  const hasCodex =
-    comments.some((c) => byCodex(c) && c.body?.includes('<!-- codex-review-state:v1 ')) ||
-    reviews.some((r) => byCodex(r) && r.state !== 'DISMISSED') ||
-    lines.some((l) => byCodex(l) && l.in_reply_to_id == null)
-  // 先頭自体を過去の合格版に戻す場合もある。履歴外の指摘は先頭の合格でも消せない。
-  const botReviews = new Map(reviews.filter(byCodex).map((r) => [r.id, r.commit_id]))
-  const orphan = lines.some(
-    (l) =>
-      byCodex(l) &&
-      l.in_reply_to_id == null &&
-      (!commits.includes(l.original_commit_id) ||
-        botReviews.get(l.pull_request_review_id) !== l.original_commit_id),
-  )
-  // 行指摘が取得できず、公式集計だけが残る場合もある。短縮版は一意に照合する。
-  const detached = comments.some((c) => {
-    if (!byCodex(c) || c.issue_url !== pull.issue_url || typeof c.body !== 'string') return false
-    const marker = c.body.match(
-      /^(?:<!-- codex-pull-request-review-summary -->\r?\n)?<!-- codex-review-state:v1 ([^\r\n]+) -->(?:\r?\n|$)/,
-    )
-    if (!marker) return false
-    try {
-      const state = JSON.parse(marker[1]).code_review
-      const ref = state?.commit_sha
-      if (typeof ref !== 'string' || !/^[0-9a-f]{10,40}$/.test(ref)) return true
-      if (commits.filter((version) => version.startsWith(ref)).length === 1) return false
-      return state.status !== 'completed' || state.has_unresolved_findings !== false
-    } catch {
-      return true
-    }
-  })
-  let status = 'missing'
-  for (const version of commits.slice().reverse()) {
-    status = evidence(version)
-    if (status !== 'missing') break
-  }
-  if (orphan || detached || (status !== 'clean' && (status !== 'missing' || hasCodex)))
+  if (!checkCodexHistory({ pull, commits, comments, reviews, lines, bot, evidence }))
     reasons.push('旧 Codex の確認状況または未解決の指摘を確認してください')
   // 旧運用で届いた必須指摘を、追加コミットやレビューの失敗だけで解消扱いにしない。
   // 自動修正済みなら、修正後の版から確認する。Claude の新たな完了記録は求めない。
