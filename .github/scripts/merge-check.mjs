@@ -17,7 +17,7 @@ import { codexEvidence } from './merge-codex.mjs'
 import { claudeEvidence, inspectRuns } from './merge-runs.mjs'
 
 const sha = (value) => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value)
-const doc = (path) => path.endsWith('.md') || path.startsWith('docs/')
+const doc = (path) => path.endsWith('.md')
 const workflow = (path) => path.startsWith('.github/workflows/')
 function requireThat(ok, reason) {
   if (!ok) throw Error(reason)
@@ -106,10 +106,10 @@ function readRisk(file) {
 
 // 進行担当が独立した担当から直接受け取った結果を、PR の外で照合する。
 // この記録は署名ではない。実際の担当と独立性は進行担当が会話で確認する。
-function checkSubagent(file, { repo, number, approved, base }) {
+function checkSubagent(file, { repo, number, approved, base, provider, needOwnerApproval }) {
   requireThat(
     typeof file === 'string' && isAbsolute(file),
-    '標準レビューの記録を絶対パスで指定してください',
+    '独立レビューの記録を絶対パスで指定してください',
   )
   const owner = (entry, mode) =>
     process.platform === 'win32' ||
@@ -154,50 +154,61 @@ function checkSubagent(file, { repo, number, approved, base }) {
     }
   } catch {
     throw Error(
-      '標準レビューの記録を安全に読み取れません。リポジトリ外の専用フォルダ・権限・形式を確認してください',
+      '独立レビューの記録を安全に読み取れません。リポジトリ外の専用フォルダ・権限・形式を確認してください',
     )
   }
+  const reviewer =
+    provider === 'codex' ? /^\/root(?:\/[a-z0-9_]+)+$/ : /^claude:[a-zA-Z0-9][a-zA-Z0-9_-]*$/
   requireThat(
     report?.repo === repo &&
       report.pr === number &&
       report.base === base &&
       report.head === approved &&
+      report.provider === provider &&
       typeof report.reviewer === 'string' &&
-      /^\/root(?:\/[a-z0-9_]+)+$/.test(report.reviewer) &&
+      reviewer.test(report.reviewer) &&
       report.independent === true &&
       report.complete === true &&
       report.required === 0 &&
       typeof report.summary === 'string' &&
       report.summary.trim() &&
-      Object.keys(report).length === 9,
-    '標準レビューの対象版・独立した担当・所見・完了と必須指摘の解消を確認してください',
+      Object.keys(report).length === 11,
+    '独立レビューの対象版・担当側・独立した担当・所見・完了と必須指摘の解消を確認してください',
+  )
+  // 本人の意思や確認範囲の妥当性は進行担当が照合する。空欄や承認の一言だけで代用しない。
+  const approval = report.ownerApproval
+  const generic =
+    /^(?:ok|yes|no|true|false|approved?|pending|none|null|n\/?a|なし|不要|保留|未定|(?:本人)?(?:未)?(?:承認|確認|許可)(?:済み?)?)$/i
+  requireThat(
+    needOwnerApproval
+      ? typeof approval === 'string' &&
+          /\p{L}.*\p{L}/su.test(approval) &&
+          !generic.test(approval.normalize('NFKC').replace(/[\s。.!！]/gu, ''))
+      : approval === null,
+    '本人確認欄には重要変更なら本人が確認した範囲を具体的に記載し、通常変更なら null を指定してください',
   )
 }
 
-export function plan({ files, pull, labels, risk, threshold, fixed }) {
+export function plan({ files, pull, labels, risk, fixed }) {
+  const ref = pull.head?.ref
+  const provider = typeof ref === 'string' && /^(codex|claude)\/.+$/u.exec(ref)?.[1]
+  requireThat(provider, '開発の担当側を示す codex/ または claude/ ブランチが必要です')
   const names = fileNames(files, pull.changed_files)
   const rules = names.some(workflow)
-  const other =
-    names.some((x) => !x.startsWith('.github/') && risk(x)) || labels.includes('review:full')
-  const full = rules || other || names.some(risk) || labels.includes('ai-review:full')
-  const docs = names.every(doc)
+  const full =
+    rules || names.some(risk) || labels.includes('review:full') || labels.includes('ai-review:full')
+  // テスト・仮公開は各ワークフローの除外条件を維持。docs/ 内の実装も独立確認は省略しない。
+  const skipBuild = names.every((name) => doc(name) || name.startsWith('docs/'))
   requireThat(
-    [threshold, pull.additions, pull.deletions].every((n) => Number.isSafeInteger(n) && n >= 0),
+    [pull.additions, pull.deletions].every((n) => Number.isSafeInteger(n) && n >= 0),
     '変更規模が不明です',
   )
-  const standard = fixed || (!docs && pull.additions + pull.deletions >= threshold)
-  let required = []
-  if (full) required = rules && !other ? ['codex'] : ['codex', 'claude']
-  else {
-    // 旧方式ですでに依頼した結果や処理中の修正は、手元の記録だけで上書きしない。
-    if (fixed) required = ['codex']
-    else required = ['codex', 'claude'].filter((who) => labels.includes('ai-review:' + who))
-  }
   return {
-    required,
-    needSubagent: standard && !full,
-    needTest: !docs,
-    needPreview: !docs,
+    provider,
+    needOwnerApproval: full,
+    needSubagent: full || Boolean(fixed) || !names.every(doc),
+    needTest: !skipBuild,
+    needPreview: !skipBuild,
     allowPreviewSkip:
       rules || names.some((n) => n.startsWith('migrations/') || n.startsWith('wrangler.')),
   }
@@ -220,7 +231,154 @@ function previousDoc(get, root, head, commits, risk) {
     : null
 }
 
-function checkReviews({ get, repo, number, pull, labels, files, threshold, risk, bot }) {
+// 履歴の差し替えで一覧から消えた版についても、依頼の完了と行指摘を別々に照合する。
+function checkCodexHistory({ pull, commits, comments, reviews, lines, bot, evidence, known }) {
+  const byCodex = (item) =>
+    item.user?.type === 'Bot' && item.user.login === (bot || 'chatgpt-codex-connector[bot]')
+  const pending = new Map()
+  const requests = new Map()
+  const answered = (version, time) => {
+    if (Date.parse(time) > pending.get(version)) pending.delete(version)
+  }
+  for (const c of comments) {
+    if (c.user?.type !== 'User' || c.issue_url !== pull.issue_url) continue
+    const version = c.body?.match(/^@codex review\r?\n対象の版 ([a-f0-9]{40})(?:\s|$)/)?.[1]
+    if (!version) continue
+    known.add(version)
+    const date = Date.parse(c.created_at)
+    if (!Number.isSafeInteger(c.id) || c.id <= 0 || !Number.isFinite(date)) return false
+    if (!requests.has(version)) requests.set(version, [])
+    requests.get(version).push(date)
+    pending.set(version, Math.max(pending.get(version) ?? -Infinity, date))
+  }
+
+  const current = evidence(pull.head.sha)
+  const botReviews = new Map(reviews.filter(byCodex).map((r) => [r.id, r]))
+  const minor = /^(?:\*\*)?(?:<sub>)*!?\[?P[23](?= Badge\]|\]|\s|[：:])/u
+  const optionalReviews = new Set()
+  // 同じ版でも再依頼の前後は別の確認。時刻が境界と同じなら判別できない。
+  const period = (version, time) => {
+    const dates = requests.get(version)
+    if (!dates) return version
+    const t = Date.parse(time)
+    if (!Number.isFinite(t) || dates.includes(t)) return null
+    return version + ':' + dates.filter((date) => date < t).length
+  }
+  const optionalPeriods = new Set()
+  const lastFinding = new Map()
+  const lastClean = new Map()
+  const record = (map, version, time) =>
+    map.set(version, Math.max(map.get(version) ?? -Infinity, Date.parse(time)))
+  let inHistory = false
+  for (const line of lines) {
+    if (!byCodex(line) || line.in_reply_to_id != null) continue
+    const review = botReviews.get(line.pull_request_review_id)
+    if (!review || review.commit_id !== line.original_commit_id) return false
+    if (commits.includes(line.original_commit_id)) {
+      if (line.pull_request_url !== pull.url || typeof line.body !== 'string') return false
+      if (!minor.test(line.body.trimStart())) {
+        record(lastFinding, review.commit_id, review.submitted_at)
+        if (line.updated_at ?? line.created_at)
+          record(lastFinding, review.commit_id, line.updated_at ?? line.created_at)
+      }
+      continue
+    }
+    // 先頭を過去の合格版に戻しても、履歴外の必須・不明な指摘は消せない。
+    if (
+      current !== 'clean' ||
+      review.state !== 'COMMENTED' ||
+      line.pull_request_url !== pull.url ||
+      !Number.isSafeInteger(line.id) ||
+      line.id <= 0 ||
+      typeof line.body !== 'string' ||
+      !minor.test(line.body.trimStart())
+    )
+      return false
+    optionalReviews.add(review.id)
+    const key = period(review.commit_id, review.submitted_at)
+    if (key) optionalPeriods.add(key)
+  }
+
+  for (const r of botReviews.values()) {
+    if (sha(r.commit_id)) known.add(r.commit_id)
+    if (r.state === 'DISMISSED') continue
+    if (commits.includes(r.commit_id)) {
+      if (r.pull_request_url !== pull.url || !Number.isSafeInteger(r.id) || r.id <= 0) return false
+      answered(r.commit_id, r.submitted_at)
+      inHistory = true
+      continue
+    }
+    if (
+      !sha(r.commit_id) ||
+      r.pull_request_url !== pull.url ||
+      !Number.isSafeInteger(r.id) ||
+      r.id <= 0 ||
+      (r.state !== 'APPROVED' && !optionalReviews.has(r.id))
+    )
+      return false
+    answered(r.commit_id, r.submitted_at)
+  }
+  // 行がなく集計だけが残る場合もある。短縮版は旧依頼・正式レビューの対象も含めて照合する。
+  const summaries = []
+  for (const c of comments) {
+    if (!byCodex(c) || c.issue_url !== pull.issue_url || typeof c.body !== 'string') continue
+    const marker = c.body.match(
+      /^(?:<!-- codex-pull-request-review-summary -->\r?\n)?<!-- codex-review-state:v1 ([^\r\n]+) -->(?:\r?\n|$)/,
+    )
+    if (!marker) {
+      if (/^<!-- codex-(?:pull-request-review-summary|review-state:)/.test(c.body)) return false
+      continue
+    }
+    let state
+    try {
+      state = JSON.parse(marker[1]).code_review
+    } catch {
+      return false
+    }
+    const ref = state?.commit_sha
+    if (typeof ref !== 'string' || !/^[0-9a-f]{10,40}$/.test(ref)) return false
+    if (sha(ref)) known.add(ref)
+    summaries.push({ state, time: c.updated_at ?? c.created_at })
+  }
+  for (const { state, time } of summaries) {
+    const matches = [...known].filter((version) => version.startsWith(state.commit_sha))
+    if (matches.length > 1) return false
+    if (commits.includes(matches[0])) {
+      const version = matches[0]
+      if (state.status !== 'completed' || typeof state.has_any_findings !== 'boolean' ||
+          typeof state.has_unresolved_findings !== 'boolean') return false
+      answered(version, time)
+      record(state.has_unresolved_findings ? lastFinding : lastClean, version, time)
+      inHistory = true
+      continue
+    }
+    if (
+      state.status !== 'completed' ||
+      typeof state.has_any_findings !== 'boolean' ||
+      typeof state.has_unresolved_findings !== 'boolean' ||
+      (state.has_unresolved_findings && !(state.has_any_findings && optionalPeriods.has(period(matches[0], time))))
+    )
+      return false
+    if (matches.length) answered(matches[0], time)
+  }
+  if (pending.size) return false
+  // 指摘の遅着に備え、旧版も最後まで確認する。必須の解消は後続版の集計で照合する。
+  let resolvedAt = -Infinity
+  for (const version of commits.slice().reverse()) {
+    const status = version === pull.head.sha ? current : evidence(version)
+    if (status === 'missing') continue
+    if (status === 'findings') {
+      if (!(lastFinding.get(version) < resolvedAt)) return false
+    } else if (status === 'clean') {
+      if (Number.isFinite(lastClean.get(version)))
+        resolvedAt = Math.max(resolvedAt, lastClean.get(version))
+      inHistory = false
+    } else return false
+  }
+  return !inHistory
+}
+
+function checkReviews({ get, repo, number, pull, labels, files, risk, bot }) {
   const root = 'repos/' + repo
   const pr = root + '/pulls/' + number
   const list = (path) => get(path + '?per_page=100')
@@ -275,10 +433,9 @@ function checkReviews({ get, repo, number, pull, labels, files, threshold, risk,
     )
     return true
   })
-  const evidence = (who, target) =>
-    who === 'codex'
-      ? codexEvidence({ pull, head: target, bot, comments, reviews, lines, commits })
-      : claudeEvidence({ get, repo, number, head: target })
+  const evidence = (target) =>
+    codexEvidence({ pull, head: target, bot, comments, reviews, lines, commits })
+  const legacy = (target) => claudeEvidence({ get, repo, number, head: target })
   const reasons = []
   const fixed = fixes.at(-1)
   // 修正後に人がコードを足した場合は、その版で実装者に応じた確認に戻す。
@@ -286,90 +443,52 @@ function checkReviews({ get, repo, number, pull, labels, files, threshold, risk,
   while (fixed && cursor && cursor !== fixed.next)
     cursor = previousDoc(get, root, cursor, commits, risk)
   const follow = Boolean(fixed && cursor === fixed.next)
-  const policy = plan({ files, pull, labels, risk, threshold, fixed: follow })
+  const policy = plan({ files, pull, labels, risk, fixed: follow })
   if (reviews.some((r) => r.state === 'CHANGES_REQUESTED' && r.commit_id === head))
     reasons.push('現版に変更要求があります')
-  if (follow && policy.required.length === 1 && /^codex\/.+/.test(pull.head.ref)) {
-    // Claude が実装を確認し、その指摘を直した場合だけ、差分を Codex に引き継ぐ。
-    // 途中で手動変更を挟めば直前の Claude の確認からたどり直す。
+  // 自動修正の根拠は Codex の指摘で照合する。旧方式では Claude の指摘も根拠になる。
+  if (follow) {
     const first = fixes[0].next === fixed.head ? fixes[0] : fixed
-    if (evidence('claude', first.head) !== 'findings')
-      reasons.push('修正前の Claude の確認記録が不足しています')
-    if (first !== fixed && evidence('codex', fixed.head) !== 'findings')
-      reasons.push('2回目の修正前の確認記録が不足しています')
-  }
-  for (const who of policy.required) {
-    let target = head
-    let status = evidence(who, target)
-    // 変更なしでもその版で修正を試みたなら、古い合格には戻さない。
-    while (
-      status === 'missing' &&
-      target !== fixed?.next &&
-      !attempts.some((a) => a.head === target)
-    ) {
-      target = previousDoc(get, root, target, commits, risk)
-      if (!target || (!follow && target === fixed?.next)) break
-      status = evidence(who, target)
-    }
-    if (status !== 'clean') {
-      const name = who === 'claude' ? 'Claude' : 'Codex'
-      const reason =
-        status === 'pending'
-          ? '確認中'
-          : status === 'findings'
-            ? '未解決の指摘あり'
-            : '対象版の完了記録なし'
-      reasons.push(name + '：' + reason)
+    for (const fix of new Set([first, fixed])) {
+      if (evidence(fix.head) !== 'findings' && legacy(fix.head) !== 'findings')
+        reasons.push(fix.round + '回目の修正前の確認記録が不足しています')
     }
   }
-  // 省略可能な小変更でも、実際に届いている未解決の指摘は無視しない。
-  if (
-    !policy.required.includes('codex') &&
-    ['pending', 'findings', 'invalid'].includes(evidence('codex', head))
-  )
-    reasons.push('Codex の確認状況または未解決の指摘を確認してください')
-  // 途中で小変更になっても、以前の指摘を消さない。
-  if (!fileNames(files, pull.changed_files).some(workflow) && policy.required.length < 2) {
-    // 旧版に残った変更要求を、コミット追加や記録だけで解消扱いにしない。
-    if (reviews.some((r) => r.state === 'CHANGES_REQUESTED' && r.commit_id !== head))
-      reasons.push('以前の変更要求の解消を確認してください')
-    // 旧ラベルが消えていても、既に届いた現版の必須・失敗を見逃さない。
-    if (!policy.required.includes('claude')) {
-      // ラベルが外れた場合も、未確認のコミットを飛ばして最新の実判定を探す。
-      // 既に自動修正を照合した場合は修正前の指摘を再度数えない。
-      const start = follow ? commits.indexOf(fixed.next) : 0
-      for (const version of commits.slice(start).reverse()) {
-        const status = evidence('claude', version)
-        if (status === 'missing') continue
-        if (status !== 'clean')
-          reasons.push('Claude の確認状況または未解決の指摘を確認してください')
-        break
-      }
+  const known = new Set(commits)
+  // Codex の依頼が投稿されずに履歴が差し替わった場合も旧実行から対象版を復元する。
+  // head_sha や event を検索条件にすると GitHub の取得上限で古い実行が欠ける。
+  for (const run of list(root + '/actions/workflows/ai-review.yml/runs')) {
+    if (run.event !== 'pull_request') continue
+    const related = run.pull_requests?.some((pr) => pr.number === number)
+    if (!related) {
+      if (run.pull_requests?.length && run.pull_requests.every((pr) => Number.isSafeInteger(pr.number)))
+        continue
+      if (run.head_repository?.full_name && run.head_repository.full_name !== repo) continue
+      if (run.head_branch !== pull.head.ref && !known.has(run.head_sha)) continue
+      reasons.push('旧レビューの PR 番号を照合できません')
+      continue
     }
-    const byCodex = (item) => item.user?.type === 'Bot' &&
-      item.user.login === (bot || 'chatgpt-codex-connector[bot]')
-    if (
-      !policy.required.includes('codex') &&
-      evidence('codex', head) !== 'clean' &&
-      (comments.some((c) => byCodex(c) && c.body?.includes('<!-- codex-review-state:v1 ')) ||
-        reviews.some((r) => byCodex(r) && r.state !== 'DISMISSED') ||
-        lines.some((l) => byCodex(l) && l.in_reply_to_id == null))
-    )
-      reasons.push('以前の Codex の確認記録と未解決の指摘を確認してください')
+    requireThat(sha(run.head_sha), '旧レビューの対象版が不明です')
+    known.add(run.head_sha)
+    if (run.status !== 'completed') reasons.push('旧レビューが進行中です')
   }
+  if (!checkCodexHistory({ pull, commits, comments, reviews, lines, bot, evidence, known }))
+    reasons.push('旧 Codex の確認状況または未解決の指摘を確認してください')
+  // 差し替え前の版も照合。自動修正前の指摘には修正の根拠があるが、進行中は常に保留。
+  const repaired = new Set(follow ? fixes.map((fix) => fix.head) : [])
+  for (const version of known) {
+    const status = legacy(version)
+    if (status === 'pending' || (status === 'findings' && !repaired.has(version))) {
+      reasons.push('旧レビューの進行中の処理または未解決の必須指摘を確認してください')
+      break
+    }
+  }
+  if (reviews.some((r) => r.state === 'CHANGES_REQUESTED' && r.commit_id !== head))
+    reasons.push('以前の変更要求の解消を確認してください')
   return { policy, reasons }
 }
 
-export function checkMerge({
-  repo,
-  number,
-  approved,
-  base,
-  subagentReview,
-  threshold = 30,
-  bot,
-  get = ghGet,
-}) {
+export function checkMerge({ repo, number, approved, base, subagentReview, bot, get = ghGet }) {
   requireThat(
     /^[\w.-]+\/[\w.-]+$/.test(repo) &&
       Number.isSafeInteger(number) &&
@@ -397,7 +516,7 @@ export function checkMerge({
       '対象・版・下書き・競合の状態を確認してください',
     )
     requireThat(
-      get(root + '/commits/' + encodeURIComponent(branch)).sha === base,
+      p.base.sha === base && get(root + '/commits/' + encodeURIComponent(branch)).sha === base,
       '基点が更新されました。組み合わせを再検査してください',
     )
     return p
@@ -423,12 +542,11 @@ export function checkMerge({
     pull,
     labels,
     files,
-    threshold,
     risk,
     bot,
   })
-  if (policy.needSubagent) checkSubagent(subagentReview, { repo, number, approved, base })
-  else requireThat(subagentReview === undefined, 'この変更には標準レビューの記録は使えません')
+  if (policy.needSubagent) checkSubagent(subagentReview, { repo, number, approved, base, ...policy })
+  else requireThat(subagentReview === undefined, 'この変更には独立レビューの記録は使えません')
   reasons.push(...inspectRuns({ ...policy, get: once, repo, number, head: approved, base }))
   const last = read()
   requireThat(
@@ -455,7 +573,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       approved,
       base,
       subagentReview: extra[1],
-      threshold: Number(process.env.AI_REVIEW_SMALL_LINES || 30),
       bot: process.env.CODEX_BOT || undefined,
     })
     if (reasons.length) throw Error(reasons.join('\n'))
