@@ -592,6 +592,11 @@ test('旧依頼が投稿されていなくても PR の実行一覧から履歴�
     const inspect = (patch) => check(undefined, { ...options, comments, previousRuns: [{ ...run, ...patch }] })
     assert.match(inspect({}).join(), /旧レビュー/)
     assert.match(inspect({ pull_requests: [] }).join(), /照合/)
+    for (const pull_requests of [[], [{}], undefined]) {
+      const history = [{ sha: oldClaude }, { sha: head }]
+      const previousRuns = [{ ...run, pull_requests }]
+      assert.match(check(undefined, { ...options, history, previousRuns }).join(), /照合/)
+    }
     assert.match(inspect({ status: 'queued' }).join(), /進行中/)
     assert.deepEqual(inspect({ pull_requests: [{ number: number + 1 }] }), [])
   }

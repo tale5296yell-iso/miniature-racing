@@ -460,13 +460,17 @@ function checkReviews({ get, repo, number, pull, labels, files, risk, bot }) {
   for (const run of list(root + '/actions/workflows/ai-review.yml/runs')) {
     if (run.event !== 'pull_request') continue
     const related = run.pull_requests?.some((pr) => pr.number === number)
-    if (!related && (run.pull_requests?.length || run.head_branch !== pull.head.ref ||
-        run.head_repository?.full_name !== repo)) continue
+    if (!related) {
+      if (run.pull_requests?.length && run.pull_requests.every((pr) => Number.isSafeInteger(pr.number)))
+        continue
+      if (run.head_repository?.full_name && run.head_repository.full_name !== repo) continue
+      if (run.head_branch !== pull.head.ref && !known.has(run.head_sha)) continue
+      reasons.push('旧レビューの PR 番号を照合できません')
+      continue
+    }
     requireThat(sha(run.head_sha), '旧レビューの対象版が不明です')
     known.add(run.head_sha)
     if (run.status !== 'completed') reasons.push('旧レビューが進行中です')
-    if (!related && !commits.includes(run.head_sha))
-      reasons.push('旧レビューの PR 番号を照合できません')
   }
   if (!checkCodexHistory({ pull, commits, comments, reviews, lines, bot, evidence, known }))
     reasons.push('旧 Codex の確認状況または未解決の指摘を確認してください')
