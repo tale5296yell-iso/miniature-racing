@@ -232,7 +232,7 @@ function previousDoc(get, root, head, commits, risk) {
 }
 
 // 履歴の差し替えで一覧から消えた版についても、依頼の完了と行指摘を別々に照合する。
-function checkCodexHistory({ pull, commits, comments, reviews, lines, bot, evidence }) {
+function checkCodexHistory({ pull, commits, comments, reviews, lines, bot, evidence, known }) {
   const byCodex = (item) =>
     item.user?.type === 'Bot' && item.user.login === (bot || 'chatgpt-codex-connector[bot]')
   const pending = new Map()
@@ -243,7 +243,8 @@ function checkCodexHistory({ pull, commits, comments, reviews, lines, bot, evide
   for (const c of comments) {
     if (c.user?.type !== 'User' || c.issue_url !== pull.issue_url) continue
     const version = c.body?.match(/^@codex review\r?\n対象の版 ([a-f0-9]{40})(?:\s|$)/)?.[1]
-    if (!version || commits.includes(version)) continue
+    if (!version) continue
+    known.add(version)
     const date = Date.parse(c.created_at)
     if (!Number.isSafeInteger(c.id) || c.id <= 0 || !Number.isFinite(date)) return false
     if (!requests.has(version)) requests.set(version, [])
@@ -264,12 +265,24 @@ function checkCodexHistory({ pull, commits, comments, reviews, lines, bot, evide
     return version + ':' + dates.filter((date) => date < t).length
   }
   const optionalPeriods = new Set()
+  const lastFinding = new Map()
+  const lastClean = new Map()
+  const record = (map, version, time) =>
+    map.set(version, Math.max(map.get(version) ?? -Infinity, Date.parse(time)))
   let inHistory = false
   for (const line of lines) {
     if (!byCodex(line) || line.in_reply_to_id != null) continue
     const review = botReviews.get(line.pull_request_review_id)
     if (!review || review.commit_id !== line.original_commit_id) return false
-    if (commits.includes(line.original_commit_id)) continue
+    if (commits.includes(line.original_commit_id)) {
+      if (line.pull_request_url !== pull.url || typeof line.body !== 'string') return false
+      if (!minor.test(line.body.trimStart())) {
+        record(lastFinding, review.commit_id, review.submitted_at)
+        if (line.updated_at ?? line.created_at)
+          record(lastFinding, review.commit_id, line.updated_at ?? line.created_at)
+      }
+      continue
+    }
     // 先頭を過去の合格版に戻しても、履歴外の必須・不明な指摘は消せない。
     if (
       current !== 'clean' ||
@@ -285,10 +298,13 @@ function checkCodexHistory({ pull, commits, comments, reviews, lines, bot, evide
     const key = period(review.commit_id, review.submitted_at)
     if (key) optionalPeriods.add(key)
   }
-  const known = new Set([...commits, ...pending.keys()])
+
   for (const r of botReviews.values()) {
+    if (sha(r.commit_id)) known.add(r.commit_id)
     if (r.state === 'DISMISSED') continue
     if (commits.includes(r.commit_id)) {
+      if (r.pull_request_url !== pull.url || !Number.isSafeInteger(r.id) || r.id <= 0) return false
+      answered(r.commit_id, r.submitted_at)
       inHistory = true
       continue
     }
@@ -300,7 +316,6 @@ function checkCodexHistory({ pull, commits, comments, reviews, lines, bot, evide
       (r.state !== 'APPROVED' && !optionalReviews.has(r.id))
     )
       return false
-    known.add(r.commit_id)
     answered(r.commit_id, r.submitted_at)
   }
   // 行がなく集計だけが残る場合もある。短縮版は旧依頼・正式レビューの対象も含めて照合する。
@@ -329,6 +344,11 @@ function checkCodexHistory({ pull, commits, comments, reviews, lines, bot, evide
     const matches = [...known].filter((version) => version.startsWith(state.commit_sha))
     if (matches.length > 1) return false
     if (commits.includes(matches[0])) {
+      const version = matches[0]
+      if (state.status !== 'completed' || typeof state.has_any_findings !== 'boolean' ||
+          typeof state.has_unresolved_findings !== 'boolean') return false
+      answered(version, time)
+      record(state.has_unresolved_findings ? lastFinding : lastClean, version, time)
       inHistory = true
       continue
     }
@@ -342,10 +362,18 @@ function checkCodexHistory({ pull, commits, comments, reviews, lines, bot, evide
     if (matches.length) answered(matches[0], time)
   }
   if (pending.size) return false
-  // 旧ラベルだけでは再確認を求めない。履歴内の確認は新しい版を優先する。
+  // 指摘の遅着に備え、旧版も最後まで確認する。必須の解消は後続版の集計で照合する。
+  let resolvedAt = -Infinity
   for (const version of commits.slice().reverse()) {
     const status = version === pull.head.sha ? current : evidence(version)
-    if (status !== 'missing') return status === 'clean'
+    if (status === 'missing') continue
+    if (status === 'findings') {
+      if (!(lastFinding.get(version) < resolvedAt)) return false
+    } else if (status === 'clean') {
+      if (Number.isFinite(lastClean.get(version)))
+        resolvedAt = Math.max(resolvedAt, lastClean.get(version))
+      inHistory = false
+    } else return false
   }
   return !inHistory
 }
@@ -426,17 +454,17 @@ function checkReviews({ get, repo, number, pull, labels, files, risk, bot }) {
         reasons.push(fix.round + '回目の修正前の確認記録が不足しています')
     }
   }
-  if (!checkCodexHistory({ pull, commits, comments, reviews, lines, bot, evidence }))
+  const known = new Set(commits)
+  if (!checkCodexHistory({ pull, commits, comments, reviews, lines, bot, evidence, known }))
     reasons.push('旧 Codex の確認状況または未解決の指摘を確認してください')
-  // 旧運用で届いた必須指摘を、追加コミットやレビューの失敗だけで解消扱いにしない。
-  // 自動修正済みなら、修正後の版から確認する。Claude の新たな完了記録は求めない。
-  const start = follow ? commits.indexOf(fixed.next) : 0
-  for (const version of commits.slice(start).reverse()) {
+  // 差し替え前の版も照合。自動修正前の指摘には修正の根拠があるが、進行中は常に保留。
+  const repaired = new Set(follow ? fixes.map((fix) => fix.head) : [])
+  for (const version of known) {
     const status = legacy(version)
-    if (status === 'missing' || status === 'invalid') continue
-    if (status !== 'clean')
+    if (status === 'pending' || (status === 'findings' && !repaired.has(version))) {
       reasons.push('旧レビューの進行中の処理または未解決の必須指摘を確認してください')
-    break
+      break
+    }
   }
   if (reviews.some((r) => r.state === 'CHANGES_REQUESTED' && r.commit_id !== head))
     reasons.push('以前の変更要求の解消を確認してください')

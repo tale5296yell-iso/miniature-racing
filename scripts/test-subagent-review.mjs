@@ -51,6 +51,7 @@ function check(
     comments = [],
     active = false,
     claude = false,
+    oldClaude = null,
     inline = [],
     lines = 30,
     files = [{ filename: 'src/page.ts' }],
@@ -128,6 +129,19 @@ function check(
       ])
     }
   }
+  if (oldClaude) {
+    const info = {
+      status: 'completed', conclusion: 'success', run_attempt: 1,
+      head_sha: oldClaude, head_repository: project, pull_requests: [{ number }],
+    }
+    data.set(root + '/actions/runs?head_sha=' + oldClaude + '&per_page=100', [
+      { ...info, id: 42, path: '.github/workflows/ai-review.yml', event: 'pull_request' },
+    ])
+    data.set(root + '/actions/runs/42/jobs?per_page=100', [{
+      ...info, run_id: 42, name: 'Claude のレビュー',
+      steps: [{ ...info, name: 'Claude の完了を確認（必須あり）' }],
+    }])
+  }
   if (active)
     runs.push({
       status: 'in_progress',
@@ -142,6 +156,8 @@ function check(
     approved: head,
     subagentReview,
     get(path) {
+      if (!data.has(path) && /\/actions\/runs\?head_sha=[a-f0-9]{40}&per_page=100$/.test(path))
+        return []
       assert.ok(data.has(path), '未定義の読み取り ' + path)
       return data.get(path)
     },
@@ -333,13 +349,17 @@ test('旧自動修正の根拠と未解決の指摘を現版の独立確認で�
     pull_request_url: url,
     id: 1,
     commit_id: previous,
+    submitted_at: '2026-12-28T00:01:00Z',
     state: 'COMMENTED',
   }
   const approval = { ...review, id: 2, commit_id: head, state: 'APPROVED' }
   const options = {
     labels: ['ai-review:full', 'AIの直し-v2-1'],
     history: [{ sha: previous }, { sha: head, parents: [{ sha: previous }] }],
-    comments: [{ user: action, body: `<!-- ai-fix:v2 1 ${previous} ${head} -->` }],
+    comments: [
+      { user: action, body: `<!-- ai-fix:v2 1 ${previous} ${head} -->` },
+      { ...codexSummary(head, false), created_at: '2026-12-28T00:02:00Z' },
+    ],
     reviews: [review, approval],
     inline: [
       {
@@ -354,7 +374,7 @@ test('旧自動修正の根拠と未解決の指摘を現版の独立確認で�
   }
   assert.deepEqual(check(file, options), [])
   assert.match(check(file, { ...options, inline: [] }).join(), /修正前/)
-  assert.match(check(file, { ...options, reviews: [review] }).join(), /Codex/)
+  assert.match(check(file, { ...options, comments: options.comments.slice(0, 1) }).join(), /Codex/)
 })
 
 function codexSummary(commit_sha, unresolved) {
@@ -511,4 +531,50 @@ test('履歴外の再依頼後の未解決集計に、前回の正式な P2 を�
     const comments = [previous, c, request, codexSummary(head, false)]
     assert.match(check(undefined, { ...options, ...laterOnly, comments }).join(), /未解決/)
   }
+})
+
+test('現版が合格しても旧版への遅着、集計中、未回答の再依頼を見落とさない', () => {
+  const previous = 'c'.repeat(40)
+  const early = '2026-12-28T00:00:00Z'
+  const late = '2026-12-28T01:30:00Z'
+  const common = { user: bot, pull_request_url: 'repos/owner/demo/pulls/19' }
+  const options = {
+    files: [{ filename: 'docs/guide.md' }],
+    history: [{ sha: previous }, { sha: head }],
+    comments: [{ ...codexSummary(head, false), created_at: early }],
+  }
+  const review = { ...common, id: 1, state: 'COMMENTED', commit_id: previous, submitted_at: late }
+  const line = {
+    ...common, id: 2, pull_request_review_id: 1, original_commit_id: previous,
+    body: 'P1: 要対応', created_at: late,
+  }
+  const finding = { ...options, reviews: [review], inline: [line] }
+  assert.match(check(undefined, finding).join(), /Codex/)
+  const resolved = [{ ...codexSummary(head, false), created_at: '2026-12-28T02:00:00Z' }]
+  assert.deepEqual(check(undefined, { ...finding, comments: resolved }), [])
+  assert.match(check(undefined, {
+    ...finding, comments: resolved, inline: [{ ...line, updated_at: resolved[0].created_at }],
+  }).join(), /Codex/)
+  const old = codexSummary(previous, false)
+  for (const extra of [
+    { ...old, body: old.body.replace('completed', 'running') },
+    { ...codexSummary(previous, true), created_at: late },
+    { ...old, user: { type: 'User' }, id: 8, body: '@codex review\n対象の版 ' + previous, created_at: late },
+  ]) assert.match(check(undefined, { ...options, comments: [...options.comments, extra] }).join(), /Codex/)
+})
+
+test('旧依頼から復元した履歴外の版の Claude 必須指摘も照合する', () => {
+  const previous = 'c'.repeat(40)
+  const done = { ...codexSummary(previous, false), created_at: '2026-12-28T01:00:00Z' }
+  const request = {
+    id: 1, issue_url: done.issue_url, user: { type: 'User' },
+    body: '@codex review\n対象の版 ' + previous, created_at: '2026-12-28T00:00:00Z',
+  }
+  const options = {
+    files: [{ filename: 'docs/guide.md' }],
+    comments: [request, { ...done, ...codexSummary(previous.slice(0, 10), false) }, codexSummary(head, false)],
+  }
+  assert.deepEqual(check(undefined, options), [])
+  for (const history of [[{ sha: head }], [{ sha: previous }, { sha: head }]])
+    assert.match(check(undefined, { ...options, history, oldClaude: previous }).join(), /旧レビュー/)
 })

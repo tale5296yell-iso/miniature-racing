@@ -109,5 +109,29 @@ class ReviewRouting(unittest.TestCase):
             self.assertFalse((WORKFLOWS / file).exists())
 
 
+    def test_本人による初回の明示依頼のみClaudeを利用する(self):
+        job = yaml.safe_load((WORKFLOWS / "claude-mention.yml").read_text())["jobs"]["claude"]
+        self.assertEqual([x.strip() for x in job["if"].split("&&")], [
+            "startsWith(github.event.comment.body, '@claude ')",
+            "github.event.comment.user.type == 'User'",
+            "github.event.comment.user.login == github.repository_owner",
+            "github.actor == github.repository_owner",
+            "github.triggering_actor == github.repository_owner",
+            "github.run_attempt == 1",
+        ])
+        guard, checkout, action = job["steps"]
+        self.assertEqual(guard["id"], "request")
+        for step in (checkout, action):
+            self.assertEqual(step["if"], "steps.request.outputs.explicit == 'yes'")
+        with tempfile.TemporaryDirectory() as root:
+            event, output = Path(root)/"event", Path(root)/"output"
+            for body in ("@claude ", "@claude   ", "@claude \n引用", "> @claude 依頼", "@claude 手伝って"):
+                output.write_text("")
+                event.write_text(json.dumps({"comment": {"body": body}}))
+                subprocess.run(["bash", "-e", "-c", guard["run"]], check=True,
+                               env=dict(os.environ, GITHUB_EVENT_PATH=str(event), GITHUB_OUTPUT=str(output)))
+                self.assertEqual(output.read_text().strip(), "explicit=yes" if body.endswith("手伝って") else "")
+
+
 if __name__ == "__main__":
     unittest.main()
