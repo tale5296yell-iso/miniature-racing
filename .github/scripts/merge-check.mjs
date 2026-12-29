@@ -455,6 +455,19 @@ function checkReviews({ get, repo, number, pull, labels, files, risk, bot }) {
     }
   }
   const known = new Set(commits)
+  // Codex の依頼が投稿されずに履歴が差し替わった場合も旧実行から対象版を復元する。
+  // head_sha や event を検索条件にすると GitHub の取得上限で古い実行が欠ける。
+  for (const run of list(root + '/actions/workflows/ai-review.yml/runs')) {
+    if (run.event !== 'pull_request') continue
+    const related = run.pull_requests?.some((pr) => pr.number === number)
+    if (!related && (run.pull_requests?.length || run.head_branch !== pull.head.ref ||
+        run.head_repository?.full_name !== repo)) continue
+    requireThat(sha(run.head_sha), '旧レビューの対象版が不明です')
+    known.add(run.head_sha)
+    if (run.status !== 'completed') reasons.push('旧レビューが進行中です')
+    if (!related && !commits.includes(run.head_sha))
+      reasons.push('旧レビューの PR 番号を照合できません')
+  }
   if (!checkCodexHistory({ pull, commits, comments, reviews, lines, bot, evidence, known }))
     reasons.push('旧 Codex の確認状況または未解決の指摘を確認してください')
   // 差し替え前の版も照合。自動修正前の指摘には修正の根拠があるが、進行中は常に保留。

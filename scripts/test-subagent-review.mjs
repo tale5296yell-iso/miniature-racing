@@ -52,6 +52,7 @@ function check(
     active = false,
     claude = false,
     oldClaude = null,
+    previousRuns = [],
     inline = [],
     lines = 30,
     files = [{ filename: 'src/page.ts' }],
@@ -81,6 +82,7 @@ function check(
   const runs = []
   const data = new Map([
     [pr, pull],
+    [root + '/actions/workflows/ai-review.yml/runs?per_page=100', previousRuns],
     [root + '/commits/main', { sha: base }],
     [pr + '/files?per_page=100', files],
     [
@@ -577,4 +579,20 @@ test('旧依頼から復元した履歴外の版の Claude 必須指摘も照合
   assert.deepEqual(check(undefined, options), [])
   for (const history of [[{ sha: head }], [{ sha: previous }, { sha: head }]])
     assert.match(check(undefined, { ...options, history, oldClaude: previous }).join(), /旧レビュー/)
+})
+
+test('旧依頼が投稿されていなくても PR の実行一覧から履歴外の必須指摘を復元する', () => {
+  const oldClaude = 'f'.repeat(40)
+  const options = { files: [{ filename: 'docs/guide.md' }], oldClaude }
+  const run = {
+    event: 'pull_request', head_sha: oldClaude, status: 'completed', pull_requests: [{ number }],
+    head_branch: 'codex/demo', head_repository: { full_name: repo },
+  }
+  for (const comments of [[], [codexSummary(oldClaude.slice(0, 10), false)]]) {
+    const inspect = (patch) => check(undefined, { ...options, comments, previousRuns: [{ ...run, ...patch }] })
+    assert.match(inspect({}).join(), /旧レビュー/)
+    assert.match(inspect({ pull_requests: [] }).join(), /照合/)
+    assert.match(inspect({ status: 'queued' }).join(), /進行中/)
+    assert.deepEqual(inspect({ pull_requests: [{ number: number + 1 }] }), [])
+  }
 })
